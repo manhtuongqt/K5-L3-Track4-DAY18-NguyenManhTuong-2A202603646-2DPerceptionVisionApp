@@ -27,6 +27,12 @@ PALETTE = [  # BGR
 BLUE_CORE = (255, 200, 80)
 BLUE_EDGE = (255, 140, 20)
 WHITE = (255, 255, 255)
+GOLD = (40, 215, 255)
+THEMES = {  # màu năng lượng: thường (xanh) và khi biến hình tóc vàng (vàng)
+    "blue": {"core": BLUE_CORE, "edge": BLUE_EDGE, "halo": (120, 60, 10), "outer": (90, 40, 5), "mid": (200, 100, 15)},
+    "gold": {"core": (140, 240, 255), "edge": (20, 185, 255), "halo": (10, 70, 120), "outer": (5, 40, 90),
+             "mid": (15, 120, 210)},
+}
 
 
 # ---------- tiện ích ----------
@@ -163,23 +169,24 @@ class Particles:
         self.items = alive[-800:]
 
 
-def charge_ball(layer, center, radius, t, seed):
-    """Quả cầu năng lượng: quầng xanh, vỏ, lõi trắng, vòng nhịp đập, tia điện phân nhánh."""
+def charge_ball(layer, center, radius, t, seed, theme="blue"):
+    """Quả cầu năng lượng: quầng, vỏ, lõi trắng, vòng nhịp đập, tia điện phân nhánh."""
+    th = THEMES[theme]
     rng = random.Random(seed)
     r = max(4, int(radius))
-    cv2.circle(layer, center, int(r * 1.35), (120, 60, 10), -1, cv2.LINE_AA)
-    cv2.circle(layer, center, r, BLUE_EDGE, -1, cv2.LINE_AA)
-    cv2.circle(layer, center, int(r * 0.72), BLUE_CORE, -1, cv2.LINE_AA)
+    cv2.circle(layer, center, int(r * 1.35), th["halo"], -1, cv2.LINE_AA)
+    cv2.circle(layer, center, r, th["edge"], -1, cv2.LINE_AA)
+    cv2.circle(layer, center, int(r * 0.72), th["core"], -1, cv2.LINE_AA)
     cv2.circle(layer, center, int(r * 0.42), WHITE, -1, cv2.LINE_AA)
     pulse = int(r * (1.25 + 0.12 * math.sin(t * 14)))
-    cv2.circle(layer, center, pulse, BLUE_EDGE, 2, cv2.LINE_AA)
+    cv2.circle(layer, center, pulse, th["edge"], 2, cv2.LINE_AA)
     for _ in range(6 + int(r / 10)):
         a = rng.uniform(0, 2 * math.pi)
         s = (center[0] + math.cos(a) * r * 0.9, center[1] + math.sin(a) * r * 0.9)
-        lightning(layer, s, a, r * rng.uniform(0.6, 1.2), rng.choice([WHITE, BLUE_CORE]), rng, 3, 2, 0.6)
+        lightning(layer, s, a, r * rng.uniform(0.6, 1.2), rng.choice([WHITE, th["core"]]), rng, 3, 2, 0.6)
 
 
-def tapered_beam(layer, origin, angle, progress, power, t, seed):
+def tapered_beam(layer, origin, angle, progress, power, t, seed, theme="blue"):
     """Tia chưởng hình côn: gốc hẹp ở tay, ngọn rộng, nhiều lớp + lõi trắng + tia điện dọc thân."""
     h, w = layer.shape[:2]
     rng = random.Random(seed)
@@ -196,7 +203,8 @@ def tapered_beam(layer, origin, angle, progress, power, t, seed):
         return np.array([(ox + cp * a, oy + sp * a), (tx + cp * b, ty + sp * b),
                          (tx - cp * b, ty - sp * b), (ox - cp * a, oy - sp * a)], np.int32)
 
-    for k, col in [(1.6, (90, 40, 5)), (1.15, (200, 100, 15)), (0.85, BLUE_EDGE), (0.55, BLUE_CORE), (0.28, WHITE)]:
+    th = THEMES[theme]
+    for k, col in [(1.6, th["outer"]), (1.15, th["mid"]), (0.85, th["edge"]), (0.55, th["core"]), (0.28, WHITE)]:
         cv2.fillPoly(layer, [quad(k)], col, cv2.LINE_AA)
     for _ in range(14):  # tia điện bắn ra từ mép tia
         u = rng.uniform(0.05, 0.95)
@@ -205,7 +213,7 @@ def tapered_beam(layer, origin, angle, progress, power, t, seed):
         bx, by = ox + ca * length * u + cp * half * side, oy + sa * length * u + sp * half * side
         lightning(layer, (bx, by), angle + side * math.pi / 2 + rng.uniform(-0.6, 0.6),
                   rng.uniform(15, 40), WHITE, rng, 2, 1, 0.4)
-    charge_ball(layer, origin, (35 + 40 * power) * (1 - 0.3 * progress), t, seed + 1)
+    charge_ball(layer, origin, (35 + 40 * power) * (1 - 0.3 * progress), t, seed + 1, theme)
 
 
 def swirl_orb(layer, center, size, t, seed, color=(255, 150, 40)):
@@ -227,6 +235,89 @@ def swirl_orb(layer, center, size, t, seed, color=(255, 150, 40)):
         rr = r * rng.uniform(1.05, 1.35)
         p = (cx + math.cos(a) * rr, cy + math.sin(a) * rr)
         lightning(layer, p, a + math.pi / 2, rng.uniform(6, 16), WHITE, rng, 2, 1, 0.0)
+
+
+def face_ellipse_mask(shape, face, grow=1.0):
+    """Mặt nạ elip mềm của khuôn mặt; face = (x, y, w, h) theo pixel."""
+    x, y, w, h = face
+    m = np.zeros(shape, np.float32)
+    cv2.ellipse(m, (int(x + w / 2), int(y + h * 0.55)), (int(w * 0.55 * grow), int(h * 0.68 * grow)), 0, 0, 360, 1, -1)
+    return cv2.GaussianBlur(m, (0, 0), max(1, w * 0.06))
+
+
+def refine_hair(mask, face):
+    """Chỉ giữ tóc quanh khuôn mặt (loại rèm, áo tối... bị nhận nhầm), bỏ vùng xác suất thấp, khoét mặt.
+
+    mask: xác suất tóc (H, W) float32; face: (x, y, w, h) hoặc None (không thấy mặt thì không nhuộm).
+    """
+    if face is None:
+        return None
+    h_img, w_img = mask.shape
+    x, y, w, h = face
+    region = np.zeros_like(mask)
+    x0, x1 = int(max(0, x - 0.9 * w)), int(min(w_img, x + 1.9 * w))
+    y0, y1 = int(max(0, y - 1.0 * h)), int(min(h_img, y + 2.2 * h))
+    region[y0:y1, x0:x1] = 1
+    region = cv2.GaussianBlur(region, (0, 0), max(1, w * 0.15))
+    m = np.clip((mask - 0.45) / 0.3, 0, 1) * region
+    # chỉ giữ các mảng nối liền với vùng đầu (trên trán đến ngang mũi): tóc dài vẫn giữ, áo tối bị loại
+    n, lab = cv2.connectedComponents((m > 0.5).astype(np.uint8))
+    head = lab[int(max(0, y - 0.6 * h)):int(y + 0.5 * h), int(max(0, x - 0.4 * w)):int(x + 1.4 * w)]
+    keep = np.isin(lab, [v for v in np.unique(head) if v != 0])
+    keep = cv2.dilate(keep.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32)
+    return m * keep * (1 - face_ellipse_mask(mask.shape, face))
+
+
+def golden_hair(frame, mask, strength=1.0):
+    """Nhuộm vùng tóc (mask đã qua refine_hair, cùng cỡ frame) sang vàng rực mà vẫn giữ vân tóc.
+    Chỉ xử lý trong hình chữ nhật bao vùng tóc cho nhanh."""
+    ys, xs = np.nonzero(mask > 0.02)
+    if len(xs) == 0:
+        return frame
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    roi = frame[y0:y1, x0:x1].astype(np.float32)
+    m = (mask[y0:y1, x0:x1] * strength)[..., None]
+    gray = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+    tex = np.clip(0.45 + 1.8 * gray, 0, 1.35)[..., None]
+    gold = np.array([30, 200, 255], np.float32) * tex
+    out = frame.copy()
+    out[y0:y1, x0:x1] = (roi * (1 - 0.9 * m) + gold * 0.9 * m).clip(0, 255).astype(np.uint8)
+    return out
+
+
+def hair_aura(layer, mask, face, t, seed, particles=None, scale=1):
+    """Hào quang vàng như lửa ở mép ngoài mái tóc, lay động bốc lên; tránh vùng mặt; kèm tia điện, hạt sáng.
+
+    mask, face ở độ phân giải nhỏ (1/scale của layer) để tính nhanh; kết quả phóng lên cỡ layer.
+    """
+    rng = random.Random(seed)
+    hard = (mask > 0.5).astype(np.uint8)
+    if hard.sum() < 50:
+        return
+    k = max(3, int(face[2] * (0.10 + 0.04 * math.sin(t * 20))))  # nhịp lửa, tỉ lệ theo cỡ mặt
+    grown = cv2.dilate(hard, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
+    dy = max(2, int(face[3] * (0.06 + 0.05 * abs(math.sin(t * 13)))))
+    lift = np.zeros_like(grown)
+    lift[:-dy] = grown[dy:]  # đẩy viền lên trên như lửa bốc
+    ring = np.clip(grown.astype(np.float32) + lift - 2 * hard, 0, 1)
+    ring *= 1 - face_ellipse_mask(mask.shape, face, 1.15)
+    ring = cv2.GaussianBlur(ring, (0, 0), 1.5) * (0.75 + 0.25 * math.sin(t * 31))
+    ring = cv2.resize(ring, (layer.shape[1], layer.shape[0]))
+    layer[:] = cv2.add(layer, (ring[..., None] * np.array([10, 140, 230], np.float32)).astype(np.uint8))
+    ys, xs = np.nonzero(hard)
+    ys, xs = ys * scale, xs * scale
+    top = ys < np.percentile(ys, 30)  # đỉnh tóc
+    xs_t, ys_t = (xs[top], ys[top]) if top.any() else (xs, ys)
+    for _ in range(2):
+        i = rng.randrange(len(xs_t))
+        lightning(layer, (xs_t[i], ys_t[i]), -math.pi / 2 + rng.uniform(-1.0, 1.0),
+                  face[3] * scale * rng.uniform(0.25, 0.5),
+                  (200, 255, 255), rng, 3, 1, 0.5)
+    if particles is not None:
+        for _ in range(3):
+            i = rng.randrange(len(xs_t))
+            particles.emit((xs_t[i], ys_t[i]), 1, (60, 220, 255), speed=4, spread=0.8, direction=-math.pi / 2,
+                           gravity=-0.05)
 
 
 class NeonCanvas:
@@ -279,7 +370,7 @@ def energy_bar(frame, level):
 
 
 def legend(frame):
-    lines = ["1 ngon: ve", "2 ngon: doi mau", "xoe 1 tay: loc xoay", "nam giu 1s: xoa", "like: chup anh",
+    lines = ["1 ngon: ve", "2 ngon: bien hinh toc vang", "xoe 1 tay: loc xoay", "nam giu 1s: xoa", "like: doi mau",
              "2 nam tay sat: tich", "roi xoe 2 tay: BAN"]
     h = frame.shape[0]
     for i, s in enumerate(lines):

@@ -4,9 +4,10 @@
 
 **App:** "phép thuật" bằng webcam cho một **kiosk tương tác không chạm**, ví dụ góc trải nghiệm ở triển lãm, ngày hội khoa học hay lớp STEM. Người chơi đứng trước camera và không chạm vào thiết bị nào:
 - ☝ vẽ nét neon trên không;
-- ✌ đổi màu;
+- ✌ để **biến hình**: tóc chuyển vàng rực, có hào quang lửa và tia điện;
+- 👍 đổi màu bút;
 - 🖐 hiện lốc xoáy năng lượng bám theo lòng bàn tay;
-- giữ ✊ một giây để xoá, 👍 để chụp ảnh;
+- giữ ✊ một giây để xoá;
 - chụm hai nắm tay ✊✊ để **tích năng lượng**, rồi xoè hai tay 🖐🖐 để **bắn chưởng** theo hướng bàn tay.
 
 **Vai trò của model:** model là bộ phân loại cử chỉ tự train. App biến kết quả của model thành hành động: đếm thời gian giữ, tích năng lượng, quyết định bắn hay không.
@@ -130,10 +131,21 @@ Kết quả test: Macro-F1 = 0.9963
 | ✊ + ✊ hai cổ tay cách nhau < 30% bề rộng khung | Tích năng lượng: thanh năng lượng tăng dần, đầy sau 1,5 giây. Quả cầu xanh to dần, có tia điện phân nhánh và hạt sáng hút vào tâm |
 | rồi 🖐 + 🖐 trong vòng 1,2 giây, khi năng lượng ≥ 60% | **Bắn chưởng:** tia hình côn vươn dần ra, **hướng theo hướng từ cổ tay đến đầu ngón giữa** (làm mượt bằng trung bình góc 12 frame). Có chớp trắng, viền vignette và rung khung hình; tia dài và mạnh theo năng lượng đã tích. Năng lượng chưa đủ thì không bắn |
 | ☝ | Vẽ neon theo đầu ngón trỏ: nét dày khi tay chậm, mảnh khi tay nhanh, bỏ nét nhảy khi mất dấu tay |
-| ✌ (mỗi lần giơ) | Đổi màu bút, có hạt sáng bung ra |
+| ✌ (mỗi lần giơ) | **Biến hình**, bật hoặc tắt chế độ tóc vàng: chớp sáng, rung khung hình, hạt vàng bung ra. Tóc chuyển dần sang vàng rực trong 0,4 giây nhưng vẫn giữ vân tóc. Quanh mép tóc có hào quang như lửa bốc lên, kèm tia điện và hạt sáng. Khi đang biến hình, quả cầu và tia chưởng cũng chuyển sang màu vàng |
+| 👍 (mỗi lần giơ) | Đổi màu bút |
 | 🖐 một tay | Lốc xoáy năng lượng bám theo **tâm lòng bàn tay**, to nhỏ theo cỡ bàn tay, di chuyển mượt bằng lerp |
 | ✊ một tay giữ 1 giây | Xoá tranh, có vòng đếm giờ quanh nắm tay |
-| 👍 | Chụp màn hình vào `outputs/` |
+
+**Tóc vàng** dùng thêm hai model MediaPipe pretrained, **chỉ để trang trí** (Apache-2.0), không phải phần được chấm là model tự train:
+- [`models/hair_segmenter.tflite`](models/hair_segmenter.tflite) tách vùng tóc;
+- [`models/face_detector.tflite`](models/face_detector.tflite) tìm mặt.
+
+Mask tóc được lọc trong `refine_hair` theo ba bước:
+- chỉ giữ vùng quanh mặt, và chỉ giữ các mảng **nối liền với vùng đầu**, để loại áo tối hay rèm bị nhận nhầm là tóc;
+- bỏ phần có xác suất thấp;
+- khoét vùng mặt để mặt không bị nhuộm.
+
+Toàn bộ chạy ở nửa độ phân giải, cách một frame chạy một lần. Trên laptop CPU, app khoảng 12 FPS khi đang biến hình, đo trên video thử ở 960×540 trong lúc ghi file.
 
 **Hiệu ứng** ([`src/effects.py`](src/effects.py)) đều vẽ tay bằng OpenCV, không dùng hình, âm thanh hay tên nhân vật có bản quyền. Kỹ thuật tham khảo, tôi tự viết lại chứ không chép code:
 - [Ashfak-Kausik/Kamehameha](https://github.com/Ashfak-Kausik/Kamehameha) (repo không ghi license): tia côn nhiều lớp với lõi trắng, tia vươn dần, hướng tia theo bàn tay, chớp trắng và vignette.
@@ -143,7 +155,7 @@ Kết quả test: Macro-F1 = 0.9963
 
 Demo: docs/demo/demo.mp4
 
-Ảnh minh hoạ hiệu ứng ([`docs/effects-preview.jpg`](docs/effects-preview.jpg)) là **khung hình giả lập**: landmark thật của các tay trong train được đưa thẳng vào máy trạng thái, không qua camera. Thứ tự các ô: tích năng lượng, hai khung bắn chưởng, lốc xoáy, vẽ neon.
+Ảnh minh hoạ hiệu ứng ([`docs/effects-preview.jpg`](docs/effects-preview.jpg)) là **khung hình giả lập**: landmark thật của các tay trong train được đưa thẳng vào máy trạng thái, không qua camera. Thứ tự các ô: tích năng lượng, hai khung bắn chưởng, lốc xoáy, vẽ neon. Hiệu ứng tóc vàng xem trong demo.
 
 ![Hiệu ứng (khung hình giả lập)](docs/effects-preview.jpg)
 
@@ -170,6 +182,7 @@ Luật yếu nhất ở `no_gesture` (recall 0.313): tay thả lỏng thường 
 - **Nhiều người cùng đứng trước camera:** app chỉ theo dõi 2 tay và ghép theo nhãn trái/phải của MediaPipe. Nếu hai người cùng giơ tay, app có thể ghép tay của hai người thành "hai nắm tay".
 - **Tư thế chuyển tiếp** giữa hai cử chỉ không có trong dữ liệu. Bộ ổn định 4/5 frame giảm được nhưng không loại hết.
 - Hướng tia đi theo ngón tay: đẩy hai tay thẳng về phía camera với ngón chỉ lên trời thì tia bắn lên trên.
+- **Tóc vàng** hỏng khi đội mũ, tóc rất ngắn hoặc ánh sáng yếu, vì Hair Segmenter không thấy tóc. Khi có nhiều người, app chọn mặt lớn nhất.
 
 **Nếu có thêm một tuần:**
 1. Quay 5–10 phút video webcam của vài người trong nhiều điều kiện ánh sáng. Gán nhãn theo đoạn để có tập test **trên video thật**, chia theo người, và đo cả độ trễ đổi cử chỉ.
@@ -198,12 +211,15 @@ python src/end_to_end.py        # chỉ số đầu-cuối → docs/end-to-end.t
 python src/review_sheets.py     # bảng rà nhãn test → docs/test-review/
 
 # 5. App
-python src/app.py                                    # webcam, phím q thoát, c xoá tranh, m lật gương
+python src/app.py                                    # webcam, phím q thoát, c xoá tranh, m lật gương, s chụp ảnh
 python src/app.py --source video.mp4 --save outputs/out.mp4 --headless   # chạy trên file video
 ```
 
 **Các tệp đã có sẵn trong repo**, nên chạy app ngay không cần bước 1–4:
 - `models/gesture_mlp.joblib` (0,8 MB) và `models/config.json`;
-- `models/hand_landmarker.task` (7,8 MB, tải từ `storage.googleapis.com/mediapipe-models/hand_landmarker/...`).
+- `models/hand_landmarker.task` (7,8 MB);
+- `models/hair_segmenter.tflite` (0,8 MB) và `models/face_detector.tflite` (0,2 MB).
+
+Ba model MediaPipe trên tải từ `storage.googleapis.com/mediapipe-models/` (Apache-2.0).
 
 Dữ liệu ảnh không nằm trong Git. Bước 1 tải lại đúng các ảnh này nhờ revision đã ghim.

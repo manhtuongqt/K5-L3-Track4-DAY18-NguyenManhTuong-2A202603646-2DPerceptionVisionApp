@@ -5,13 +5,15 @@
 
 Cử chỉ do MLP tự train phân loại (models/gesture_mlp.joblib), mỗi tay được ổn định qua 5 frame:
   ☝ one     : vẽ neon theo đầu ngón trỏ
-  ✌ peace   : đổi màu bút (mỗi lần giơ)
+  ✌ peace   : biến hình: bật/tắt tóc vàng rực + hào quang (năng lượng chuyển sang màu vàng)
   🖐 palm    : lốc xoáy năng lượng neo trên lòng bàn tay (một tay)
   ✊ fist    : giữ 1 giây để xoá tranh (một tay)
-  👍 like    : chụp ảnh màn hình vào outputs/
+  👍 like    : đổi màu bút
   ✊+✊ hai nắm tay sát nhau : tích năng lượng
   rồi 🖐+🖐 xoè hai tay      : bắn chưởng khi năng lượng >= 60%, hướng theo hướng bàn tay
-Phím: q thoát · c xoá tranh · m bật/tắt soi gương
+Phím: q thoát · c xoá tranh · m bật/tắt soi gương · s chụp ảnh vào outputs/
+Tóc vàng dùng MediaPipe Hair Segmenter + Face Detector (pretrained, chỉ để trang trí):
+models/hair_segmenter.tflite, models/face_detector.tflite.
 """
 from __future__ import annotations
 
@@ -42,7 +44,7 @@ FIRE_WINDOW = 1.2              # sau khi thả nắm tay có 1.2 s để xoè ha
 BEAM_GROW = 0.35               # thời gian tia vươn hết khung hình
 CLOSE_HANDS = 0.30             # hai cổ tay cách nhau < 30% chiều rộng khung hình
 CLEAR_HOLD = 1.0
-NAMES = {"one": "VE", "peace": "DOI MAU", "palm": "XOE", "fist": "NAM", "like": "LIKE", "no_gesture": "-"}
+NAMES = {"one": "VE", "peace": "BIEN HINH", "palm": "XOE", "fist": "NAM", "like": "DOI MAU", "no_gesture": "-"}
 
 
 class Stabilizer:
@@ -77,15 +79,20 @@ class HandMagic:
         self.origin, self.beam_angle, self.power = (0, 0), 0.0, 0.0
         self.fist_since = None
         self.last_snap = -1e9
+        self.last_color = -1e9
         self.want_snapshot = False
+        self.golden = False            # chế độ biến hình tóc vàng
+        self.transform_at = -1e9
 
     def classify(self, pts, handedness):
         proba = self.model.predict_proba(normalize(pts, handedness)[None])[0]
         k = int(proba.argmax())
         return (self.model.classes_[k] if proba[k] >= self.tau else "no_gesture"), float(proba[k])
 
-    def step(self, frame, hands, t, dt, mirror):
-        """hands: list (pts (21,3) theo ảnh CHƯA lật, tên tay, nhãn MLP, confidence)."""
+    def step(self, frame, hands, t, dt, mirror, hair=None):
+        """hands: list (pts (21,3) theo ảnh CHƯA lật, tên tay, nhãn MLP, confidence).
+        hair: (mask tóc cỡ frame, mask tóc nửa độ phân giải, hộp mặt nửa độ phân giải), cùng chiều với
+        frame hiển thị, hoặc None."""
         h, w = frame.shape[:2]
 
         def px(p):
@@ -103,6 +110,7 @@ class HandMagic:
         layer = np.zeros_like(frame)
         seed = int(t * 15)
         mode = ""
+        theme = "gold" if self.golden else "blue"
 
         if two:
             (_, pa, _), (_, pb, _) = states.values()
@@ -133,8 +141,8 @@ class HandMagic:
                     self.energy = max(0.0, self.energy - dt * 0.6)
 
         if self.state == "charging":
-            fx.charge_ball(layer, self.origin, 12 + 70 * self.energy, t, seed)
-            self.particles.implode(self.origin, 12 + 70 * self.energy, 3, fx.BLUE_CORE)
+            fx.charge_ball(layer, self.origin, 12 + 70 * self.energy, t, seed, theme)
+            self.particles.implode(self.origin, 12 + 70 * self.energy, 3, fx.THEMES[theme]["core"])
             mode = f"TICH NANG LUONG {int(self.energy * 100)}%"
         elif self.state == "firing":
             if two:  # tia bám theo tay khi hai tay còn trong khung hình
@@ -142,10 +150,10 @@ class HandMagic:
                 self.beam_angle = self.angle.update(raw_angle)
             progress = min(1.0, (t - self.fire_start) / BEAM_GROW)
             fade = min(1.0, (self.fire_end - t) * 3)
-            fx.tapered_beam(layer, self.origin, self.beam_angle, progress, self.power * fade, t, seed)
+            fx.tapered_beam(layer, self.origin, self.beam_angle, progress, self.power * fade, t, seed, theme)
             mode = "BAN CHUONG!"
         elif self.energy > 0 and t - self.last_charge < FIRE_WINDOW:
-            fx.charge_ball(layer, self.origin, 12 + 70 * self.energy, t, seed)
+            fx.charge_ball(layer, self.origin, 12 + 70 * self.energy, t, seed, theme)
             mode = "XOE HAI TAY DE BAN!" if self.energy >= FIRE_MIN_ENERGY else "CHUA DU NANG LUONG"
 
         # ---- thao tác một tay (khi không tích / bắn chưởng) ----
@@ -158,9 +166,9 @@ class HandMagic:
                     self.canvas.draw(tip)
                     cv2.circle(layer, tip, 7, self.canvas.color, -1, cv2.LINE_AA)
                     drawing, mode = True, "VE"
-                if s == "peace" and prev != "peace":
-                    self.canvas.next_color()
-                    self.particles.emit(px(pts[8]), 30, self.canvas.color, speed=5)
+                if s == "peace" and prev != "peace" and t - self.transform_at > 1.0:
+                    self.golden, self.transform_at = not self.golden, t
+                    self.particles.emit(px(pts[8]), 120 if self.golden else 40, fx.GOLD, speed=12)
                 if s == "palm":
                     ctr = np.mean([px(pts[i]) for i in (0, 5, 9, 13, 17)], axis=0)
                     size = (math.dist(px(pts[5]), px(pts[17])) * 1.45 + math.dist(px(pts[0]), px(pts[9])) * 1.1) / 2
@@ -169,8 +177,10 @@ class HandMagic:
                     mode = mode or "LOC XOAY"
                 else:
                     self.orb[hand].reset()
-                if s == "like" and prev != "like" and t - self.last_snap > 2.0:
-                    self.last_snap, self.want_snapshot = t, True
+                if s == "like" and prev != "like" and t - self.last_color > 0.5:
+                    self.last_color = t
+                    self.canvas.next_color()
+                    self.particles.emit(px(pts[4]), 30, self.canvas.color, speed=5)
                 if s == "fist" and not two:
                     self.fist_since = self.fist_since or t
                     held = t - self.fist_since
@@ -189,8 +199,18 @@ class HandMagic:
             self.prev[hand] = s
 
         # ---- ghép lớp ----
+        base = frame
+        if self.golden and hair is not None:
+            ramp = min(1.0, (t - self.transform_at) / 0.4)  # tóc chuyển màu dần trong 0.4 s
+            base = fx.golden_hair(frame, hair[0], ramp)
+            fx.hair_aura(layer, hair[1], hair[2], t, seed, self.particles, scale=2)
+            mode = mode or "BIEN HINH: TOC VANG"
         self.particles.step_and_draw(layer)
-        out = fx.add_glow(self.canvas.render(frame), layer, 1.0)
+        out = fx.add_glow(self.canvas.render(base), layer, 1.0)
+        since = t - self.transform_at
+        if since < 0.6:  # khoảnh khắc biến hình
+            out = fx.flash(out, max(0.0, 1 - since / 0.25) * 0.8)
+            out = fx.shake(out, 8)
         if self.state == "firing":
             out = fx.vignette(out, 0.45)
             out = fx.flash(out, max(0.0, 1 - (t - self.fire_start) / 0.2) * 0.75)
@@ -230,6 +250,7 @@ def main() -> None:
         running_mode=vision.RunningMode.VIDEO, num_hands=2,
         min_hand_detection_confidence=0.5, min_hand_presence_confidence=0.5, min_tracking_confidence=0.5))
 
+    segmenter = face_det = hair = None  # tạo khi lần đầu biến hình
     writer, app, frame_i, t0 = None, None, 0, time.time()
     fps_ema, last = 0.0, time.time()
     while True:
@@ -253,7 +274,28 @@ def main() -> None:
             pts = np.array([[p.x, p.y, p.z] for p in lms], np.float32)
             label, conf = app.classify(pts, name)
             hands.append((pts, key, label, conf))
-        out = app.step(cv2.flip(frame, 1) if mirror else frame, hands, t, dt, mirror)
+        if not app.golden:
+            hair = None
+        elif frame_i % 2 == 0 or hair is None:  # tách tóc cách một frame một lần, frame lẻ dùng lại mask cũ
+            if segmenter is None:
+                segmenter = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+                    base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "models" / "hair_segmenter.tflite")),
+                    running_mode=vision.RunningMode.VIDEO, output_confidence_masks=True))
+                face_det = vision.FaceDetector.create_from_options(vision.FaceDetectorOptions(
+                    base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "models" / "face_detector.tflite")),
+                    running_mode=vision.RunningMode.VIDEO, min_detection_confidence=0.5))
+            small = cv2.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2))  # nửa độ phân giải cho nhanh
+            mp_small = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
+            dets = face_det.detect_for_video(mp_small, int(t * 1000)).detections
+            if dets:
+                b = max(dets, key=lambda d: d.bounding_box.width).bounding_box  # mặt lớn nhất = người chơi
+                face = (small.shape[1] - b.origin_x - b.width if mirror else b.origin_x, b.origin_y, b.width, b.height)
+                seg = segmenter.segment_for_video(mp_small, int(t * 1000))
+                mask = seg.confidence_masks[1].numpy_view().squeeze().astype(np.float32)
+                mask = cv2.flip(mask, 1) if mirror else mask
+                small_mask = fx.refine_hair(mask, face)  # lọc ở nửa độ phân giải cho nhanh
+                hair = (cv2.resize(small_mask, (frame.shape[1], frame.shape[0])), small_mask, face)
+        out = app.step(cv2.flip(frame, 1) if mirror else frame, hands, t, dt, mirror, hair)
         fps_ema = 0.9 * fps_ema + 0.1 / max(now - last, 1e-3)
         last = now
         fx.hud_text(out, f"FPS {fps_ema:4.1f}", (out.shape[1] - 130, out.shape[0] - 20), 0.6)
@@ -276,6 +318,8 @@ def main() -> None:
                 app.canvas.clear()
             if key == ord("m"):
                 mirror = not mirror
+            if key == ord("s"):
+                app.want_snapshot = True
         frame_i += 1
     cap.release()
     if writer:
