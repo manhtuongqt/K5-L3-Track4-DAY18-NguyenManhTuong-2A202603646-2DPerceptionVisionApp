@@ -43,7 +43,7 @@ Dữ liệu gồm hai phần:
 1. Chọn 5 cử chỉ ứng với 5 hành động của app (`fist`, `palm`, `one`, `peace`, `like`), cộng lớp `no_gesture`. Trong HaGRID, đây là bàn tay thứ hai thả lỏng trong ảnh.
 2. Viết [`src/download_data.py`](src/download_data.py) để chỉ lấy đúng phần cần: dùng HTTP Range, **1.000 ảnh đầu mỗi lớp theo thứ tự trong zip**. Tên ảnh là UUID, nên thứ tự này không theo người.
 3. Viết [`src/prepare_data.py`](src/prepare_data.py): chạy MediaPipe HandLandmarker để lấy 21 landmark mỗi tay, rồi **ghép với box HaGRID theo IoU ≥ 0.3**. Nhãn của tay là nhãn của box. Tay không ghép được thì bỏ và được đếm lại.
-4. **Rà nhãn test:** sinh bảng ảnh cho từng lớp ([`docs/test-review/`](docs/test-review/)) và xem hết **795 tay test**. Không thấy nhãn HaGRID nào sai. Có vài tay bị MediaPipe đặt landmark lệch, ví dụ ô peace #674.
+4. **Rà nhãn test:** sinh bảng ảnh cho từng lớp ([`docs/test-review/`](docs/test-review/)), và trợ lý AI xem hết **795 tay test** trên các bảng này (xem mục "Dùng AI" ở mục 8). Không thấy nhãn HaGRID nào sai. Có vài tay bị MediaPipe đặt landmark lệch, ví dụ ô peace #674.
 
 **Số lượng** (theo [`docs/data-summary.txt`](docs/data-summary.txt)): 5.000 ảnh của 2.538 người, 6.159 box tay có nhãn. MediaPipe ghép được **5.375 tay (87,3%)**. Lớp `no_gesture` bị bỏ sót nhiều nhất (26,7%), vì tay thả lỏng thường nhỏ, bị che hoặc nằm ở mép ảnh.
 
@@ -65,7 +65,7 @@ Tôi làm phần này vì HaGRID là **ảnh tĩnh, tạo dáng rõ ràng**, cò
   - s2 (val): cùng phòng, khung hình và tư thế ngồi hơi khác s1;
   - s3 (test): đứng xa hơn khoảng 1–1.5 m.
 - **Gán nhãn:** nhãn nháp lấy theo lời nhắc. Bỏ 0.5 s đầu mỗi đoạn để trừ thời gian phản ứng. Lấy mẫu 5 khung/giây vì các khung liền nhau gần như giống hệt. Đoạn một tay chỉ giữ khung có đúng 1 tay được tìm thấy ([`src/prepare_webcam.py`](src/prepare_webcam.py)).
-- **Soát nhãn:** tôi xem **từng crop trong cả 1.177 tay** trên bảng rà ([`webcam/review/`](webcam/review/), viền đỏ là crop bị loại). Các crop còn nghi ngờ được phóng to để xem lại.
+- **Soát nhãn:** trợ lý AI (Claude) xem **từng crop trong cả 1.177 tay** trên bảng rà ([`webcam/review/`](webcam/review/), viền đỏ là crop bị loại). Các crop còn nghi ngờ được phóng to để xem lại.
   - **Quy tắc:** chỉ loại khi tư thế rõ ràng thuộc lớp khác hoặc không nhìn ra tư thế. Không dùng dự đoán của model để quyết định giữ hay loại.
   - Like xoay ngang và palm nghiêng cạnh vẫn được giữ, vì người dùng thật cũng làm như vậy.
   - **Kết quả:** loại **128 tay** ([`webcam/rejects.csv`](webcam/rejects.csv), có lý do từng tay):
@@ -390,5 +390,14 @@ python src/app.py --source video.mp4 --save outputs/out.mp4 --headless   # chạ
 - `models/hair_segmenter.tflite` (0,8 MB) và `models/face_detector.tflite` (0,2 MB).
 
 Ba model MediaPipe trên tải từ `storage.googleapis.com/mediapipe-models/` (Apache-2.0).
+
+**Dùng AI** (RULES cho phép dùng AI để viết code và hỗ trợ gán nhãn):
+- **Code:** viết cùng trợ lý AI Claude Code (Anthropic). Tôi chạy, thử app và kiểm kết quả.
+- **Rà nhãn:** việc xem các bảng crop do trợ lý AI thực hiện theo quy tắc ghi ở mục 2, gồm 795 tay test HaGRID và 1.177 tay webcam. Danh sách tay bị loại và lý do nằm trong `webcam/rejects.csv`. Bảng rà nằm trong repo (`docs/test-review/`, `webcam/review/`, viền đỏ là tay bị loại), để người đọc tự kiểm chứng.
+- **Không dùng AI để sinh nhãn hay dữ liệu:**
+  - Nhãn HaGRID là của nhóm tác giả HaGRID.
+  - Nhãn webcam lấy theo lời nhắc lúc quay.
+  - Video webcam do tôi tự quay.
+
 
 Dữ liệu ảnh không nằm trong Git. Bước 1 tải lại đúng các ảnh này nhờ revision đã ghim. Video webcam gốc cũng không nằm trong Git. Các bước 5c và 5d chỉ cần `webcam/` và `data/processed/hands.csv` (sinh ở bước 2); bước 5d cần thêm video s3 để cắt ảnh lỗi, nếu không có thì vẫn ra đủ số đo.
