@@ -1,0 +1,13 @@
+Test: 751 ảnh, 903 bàn tay có nhãn HaGRID
+MediaPipe tìm thấy và ghép được: 795 (88.0%)
+Đúng đầu-cuối (tìm thấy VÀ phân loại đúng): 792/903 = 0.8771
+Khoảng tin cậy 95% (Wilson) accuracy trên tay tìm thấy: 792/795 -> [0.9890, 0.9987]
+Khoảng tin cậy 95% (Wilson) đầu-cuối: [0.8540, 0.8969]
+
+Recall đầu-cuối theo lớp:
+  one         tìm thấy  142/ 154 · đúng  142/ 154 = 0.922
+  fist        tìm thấy  132/ 153 · đúng  132/ 153 = 0.863
+  no_gesture  tìm thấy  115/ 152 · đúng  115/ 152 = 0.757
+  like        tìm thấy  133/ 152 · đúng  132/ 152 = 0.868
+  peace       tìm thấy  142/ 152 · đúng  141/ 152 = 0.928
+  palm        tìm thấy  131/ 140 · đúng  130/ 140 = 0.929

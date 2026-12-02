@@ -45,6 +45,12 @@ def hand_crop(img: np.ndarray, raw: np.ndarray, pad: float = 0.35) -> np.ndarray
     c, d = int(min(cx + side / 2, w)), int(min(cy + side / 2, h))
     crop = img[b:d, a:c].copy()
     pts = np.stack([xs - a, ys - b], 1).astype(int)
+    # riêng tư: chỉ giữ rõ vùng bàn tay (bao lồi landmark nới rộng), làm mờ mạnh phần còn lại (mặt, nền)
+    mask = np.zeros(crop.shape[:2], np.uint8)
+    cv2.fillConvexPoly(mask, cv2.convexHull(pts), 255)
+    mask = cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=max(3, int(side * 0.06)))
+    blurred = cv2.GaussianBlur(crop, (0, 0), 12)
+    crop = np.where(mask[..., None] > 0, crop, blurred)
     for i, j in [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11),
                  (11, 12), (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17)]:
         cv2.line(crop, tuple(pts[i]), tuple(pts[j]), (0, 255, 0), 1, cv2.LINE_AA)

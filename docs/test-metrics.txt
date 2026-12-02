@@ -1,0 +1,44 @@
+Kết quả test: Macro-F1 = 0.9963
+Accuracy = 0.9962
+Test: 795 bàn tay trong 690 ảnh của 359 người, không trùng người với train/val
+Mô hình: h256-128_a1e-3 epoch 15, ngưỡng confidence 0.5 (chọn trên val), md5 1be8a664d000dfbb6b8b1c3a9bbcb869
+
+== MLP (đã train) ==
+              precision    recall  f1-score   support
+
+        fist     0.9925    1.0000    0.9962       132
+        palm     1.0000    0.9924    0.9962       131
+         one     0.9861    1.0000    0.9930       142
+       peace     1.0000    0.9930    0.9965       142
+        like     1.0000    0.9925    0.9962       133
+  no_gesture     1.0000    1.0000    1.0000       115
+
+    accuracy                         0.9962       795
+   macro avg     0.9964    0.9963    0.9963       795
+weighted avg     0.9963    0.9962    0.9962       795
+
+== Baseline luật đếm ngón (ratio 1.1 chọn trên val), cùng tập test ==
+Macro-F1 = 0.8358   Accuracy = 0.8654
+              precision    recall  f1-score   support
+
+        fist     0.9078    0.9697    0.9377       132
+        palm     0.7225    0.9542    0.8224       131
+         one     0.9145    0.9789    0.9456       142
+       peace     0.9267    0.9789    0.9521       142
+        like     0.9098    0.9098    0.9098       133
+  no_gesture     0.7826    0.3130    0.4472       115
+
+    accuracy                         0.8654       795
+   macro avg     0.8606    0.8507    0.8358       795
+weighted avg     0.8641    0.8654    0.8470       795
+
+== Ma trận nhầm lẫn MLP (hàng = nhãn thật, cột = dự đoán) ==
+                fist     palm      one    peace     like no_gestu
+      fist       132        0        0        0        0        0
+      palm         1      130        0        0        0        0
+       one         0        0      142        0        0        0
+     peace         0        0        1      141        0        0
+      like         0        0        1        0      132        0
+no_gesture         0        0        0        0        0      115
+
+Số lỗi MLP: 3/795
