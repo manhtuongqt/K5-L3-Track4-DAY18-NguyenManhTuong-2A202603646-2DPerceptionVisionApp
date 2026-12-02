@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand Magic · Day18 2D Perception</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #131a26; --line: #243045; --text: #e8edf5; --muted: #93a1b8;
+    --cyan: #4fd8ff; --gold: #ffc94a; --green: #5be49b; --red: #ff6b6b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #05070b; color: var(--text);
+    font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif; overflow: hidden; }
+  .stage { position: absolute; width: 1280px; height: 720px; left: 50%; top: 50%;
+    transform-origin: center center; }
+  .slide { position: absolute; inset: 0; padding: 56px 72px; background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(79,216,255,.10), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(255,201,74,.08), transparent 60%), var(--bg);
+    border-radius: 6px; display: flex; flex-direction: column; opacity: 0; pointer-events: none;
+    transition: opacity .25s ease; }
+  .slide.on { opacity: 1; pointer-events: auto; }
+  .kicker { color: var(--cyan); font-size: 15px; letter-spacing: .14em; text-transform: uppercase;
+    font-weight: 600; margin-bottom: 10px; }
+  h1 { font-size: 64px; line-height: 1.05; font-weight: 800; letter-spacing: -.01em; }
+  h2 { font-size: 40px; font-weight: 750; margin-bottom: 26px; letter-spacing: -.005em; }
+  h3 { font-size: 20px; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
+  p, li { font-size: 25px; line-height: 1.45; }
+  ul { list-style: none; }
+  ul li { padding-left: 26px; position: relative; margin: 8px 0; }
+  ul li::before { content: ""; position: absolute; left: 4px; top: 14px; width: 8px; height: 8px;
+    border-radius: 50%; background: var(--cyan); }
+  .muted { color: var(--muted); }
+  .gold { color: var(--gold); } .cyan { color: var(--cyan); } .green { color: var(--green); } .red { color: var(--red); }
+  b { font-weight: 700; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; flex: 1; min-height: 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; }
+  .big { font-size: 64px; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+  .cap { font-size: 19px; color: var(--muted); margin-top: 8px; line-height: 1.35; }
+  table { border-collapse: collapse; width: 100%; font-size: 22px; }
+  th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: right; }
+  th { color: var(--muted); font-weight: 600; font-size: 16px; text-transform: uppercase; letter-spacing: .05em; }
+  th:first-child, td:first-child { text-align: left; }
+  tr.hl td { color: var(--gold); font-weight: 700; }
+  .flow { display: flex; align-items: stretch; gap: 10px; margin: 8px 0 26px; }
+  .step { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 14px; text-align: center; position: relative; }
+  .step .n { font-size: 13px; color: var(--muted); letter-spacing: .1em; }
+  .step .t { font-size: 19px; font-weight: 700; margin-top: 6px; line-height: 1.25; }
+  .step .d { font-size: 15px; color: var(--muted); margin-top: 6px; line-height: 1.3; }
+  .step.mine { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(255,201,74,.25), 0 0 24px rgba(255,201,74,.12); }
+  .arrow { align-self: center; color: var(--muted); font-size: 22px; }
+  img.fit { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); }
+  .imgbox { display: flex; align-items: center; justify-content: center; min-height: 0; }
+  .demo-steps li { font-size: 25px; margin: 12px 0; }
+  .demo-steps li::before { display: none; }
+  .demo-steps { counter-reset: s; }
+  .demo-steps li { counter-increment: s; padding-left: 44px; }
+  .demo-steps li::after { content: counter(s); position: absolute; left: 0; top: 2px; width: 30px; height: 30px;
+    border-radius: 50%; background: var(--gold); color: #1a1300; font-weight: 800; font-size: 17px;
+    display: flex; align-items: center; justify-content: center; }
+  .emoji { font-size: 28px; min-width: 44px; margin-right: 6px; display: inline-block; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 14px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line);
+    color: var(--muted); margin-right: 6px; }
+  .bar { height: 14px; border-radius: 7px; background: #1d2636; overflow: hidden; margin: 8px 0 4px; }
+  .bar i { display: block; height: 100%; border-radius: 7px; }
+  .foot { position: absolute; left: 72px; right: 72px; bottom: 22px; display: flex; justify-content: space-between;
+    font-size: 14px; color: #5d6b82; }
+  .errs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .errs img { width: 100%; height: 270px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+  .errs .lab { font-size: 19px; font-weight: 700; margin-top: 10px; }
+  .errs .why { font-size: 19px; color: var(--muted); margin-top: 4px; line-height: 1.35; }
+  #hud { position: fixed; right: 16px; bottom: 12px; color: #6b7890; font-size: 13px;
+    font-family: ui-monospace, monospace; }
+  #prog { position: fixed; left: 0; top: 0; height: 3px; background: linear-gradient(90deg, var(--cyan), var(--gold));
+    transition: width .25s; }
+</style>
+</head>
+<body>
+<div id="prog"></div>
+<div class="stage" id="stage">
+
+<!-- 1. Tiêu đề -->
+<section class="slide">
+  <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+    <div class="kicker">Day 18 · 2D Perception Vision App</div>
+    <h1 style="font-size:96px;">Hand <span class="cyan">Magic</span></h1>
+    <p style="font-size:40px; font-weight:700; margin-top:14px;">Vẽ neon và tung chưởng bằng <span class="gold">cử chỉ tay</span></p>
+    <p class="muted" style="margin-top:22px; font-size:26px;">
+      Bộ phân loại cử chỉ tự train trên dữ liệu công khai, chạy thời gian thực trên laptop chỉ có CPU</p>
+    <div style="margin-top:40px; display:flex; gap:14px;">
+      <span class="tag">HaGRID · CC BY-SA 4.0</span><span class="tag">MediaPipe + MLP</span>
+      <span class="tag">Chia theo người</span><span class="tag">OpenCV</span>
+    </div>
+  </div>
+  <div class="foot"><span>Nguyễn Mạnh Tường · 2A202603646</span><span>← → để chuyển slide · F toàn màn hình</span></div>
+</section>
+
+<!-- 2. Bài toán -->
+<section class="slide">
+  <div class="kicker">1 · Ý tưởng</div>
+  <h2>Kiosk "phép thuật" không chạm</h2>
+  <div class="grid2">
+    <div>
+      <ul>
+        <li>Người chơi đứng trước webcam, <b>không chạm thiết bị</b>: hợp với triển lãm, ngày hội khoa học, lớp STEM</li>
+        <li><b>Model</b> phân loại cử chỉ của từng bàn tay</li>
+        <li><b>App</b> biến cử chỉ thành hành động: giữ bao lâu, tích năng lượng, bắn hay không</li>
+      </ul>
+    </div>
+    <div class="card" style="align-self:start;">
+      <h3>Con số cho biết app dùng được</h3>
+      <p><b class="gold">Macro-F1 ≥ 0.90</b> cho 6 lớp, đo trên <b>người chưa từng gặp</b> khi train</p>
+      <p class="cap">Nhận sai cử chỉ sẽ kích hoạt nhầm (xoá tranh, bắn chưởng). Bộ ổn định 4/5 frame chỉ che được lỗi lẻ tẻ.</p>
+      <p style="margin-top:14px;"><b class="cyan">≥ 15 FPS</b> trên laptop chỉ có CPU</p>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Dữ liệu -->
+<section class="slide">
+  <div class="kicker">2 · Dữ liệu</div>
+  <h2>HaGRID: tải về, không tự chụp</h2>
+  <div class="grid2" style="grid-template-columns: 0.9fr 1.1fr;">
+    <div>
+      <ul>
+        <li>5 cử chỉ ✊ 🖐 ☝ ✌ 👍, cộng lớp <b>no_gesture</b> (tay thả lỏng)</li>
+        <li><b>5.000 ảnh</b> của <b>2.538 người</b>, 6.159 bàn tay có nhãn</li>
+        <li>MediaPipe lấy 21 landmark, ghép với box HaGRID theo IoU ≥ 0.3, được <b>5.375 tay</b></li>
+        <li>Xem lại toàn bộ 795 tay test: không thấy nhãn sai</li>
+        <li class="muted">Ảnh có mặt người nên không đưa lên repo; tải lại bằng script</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Chia theo người, trước mọi bước học</h3>
+      <table>
+        <tr><th>Split</th><th>Người</th><th>Ảnh</th><th>Tay</th></tr>
+        <tr><td>train</td><td>1.810</td><td>3.500</td><td>3.788</td></tr>
+        <tr><td>val</td><td>352</td><td>749</td><td>792</td></tr>
+        <tr><td>test</td><td>376</td><td>751</td><td>795</td></tr>
+      </table>
+      <p class="cap" style="margin-top:14px;">Số người trùng giữa train/val, train/test, val/test = <b class="green">0 / 0 / 0</b></p>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Pipeline -->
+<section class="slide">
+  <div class="kicker">3 · Model</div>
+  <h2>Pipeline: chỉ một tầng do tôi train</h2>
+  <div class="flow">
+    <div class="step"><div class="n">BƯỚC 1</div><div class="t">Webcam</div><div class="d">640×480 @ 30 FPS</div></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="n">BƯỚC 2</div><div class="t">MediaPipe<br>Hand Landmarker</div><div class="d">pretrained, giữ nguyên<br>21 điểm khớp 3D</div></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="n">BƯỚC 3</div><div class="t">Chuẩn hoá<br>63 chiều</div><div class="d">lật tay trái, cổ tay làm gốc, chia theo cỡ tay</div></div>
+    <div class="arrow">→</div>
+    <div class="step mine"><div class="n">BƯỚC 4 · TỰ TRAIN</div><div class="t gold">MLP<br>256-128</div><div class="d">6 lớp, ngưỡng 0.5</div></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="n">BƯỚC 5</div><div class="t">Ổn định 4/5<br>+ máy trạng thái</div><div class="d">hành động và hiệu ứng</div></div>
+  </div>
+  <div class="grid3">
+    <div class="card"><h3>Vì sao dùng landmark?</h3><p style="font-size:22px;">Landmark không phụ thuộc nền, màu da hay ánh sáng. Train và lúc chạy app dùng đúng một đặc trưng.</p></div>
+    <div class="card"><h3>Chọn trên val</h3><p style="font-size:22px;">Thử 4 cấu hình, early stopping theo <b>val macro-F1</b>. Ngưỡng confidence cũng chọn trên val.</p></div>
+    <div class="card"><h3>Rẻ</h3><p style="font-size:22px;">Khoảng <b>16 giây</b> cho cả 4 cấu hình trên CPU. Chạy lại cho log giống hệt từng byte.</p></div>
+  </div>
+</section>
+
+<!-- 5. Kết quả -->
+<section class="slide">
+  <div class="kicker">4 · Đo trung thực</div>
+  <h2>Kết quả test: chỉ đo một lần</h2>
+  <div class="grid2" style="grid-template-columns: 1.15fr 0.85fr;">
+    <div>
+      <div class="grid2" style="gap:18px; flex:none;">
+        <div class="card"><div class="big gold">0.996</div><div class="cap">Macro-F1 trên 795 tay của 359 người mới<br>(mục tiêu ≥ 0.90)</div></div>
+        <div class="card"><div class="big cyan">0.877</div><div class="cap">Đầu-cuối: <b>tính cả tay MediaPipe bỏ sót là lỗi</b><br>CI 95% [0.854, 0.897]</div></div>
+      </div>
+      <h3 style="margin-top:26px;">So với luật đếm ngón tay (cách các repo OpenCV hay làm)</h3>
+      <table>
+        <tr><th>Phương pháp</th><th>Val F1</th><th>Test F1</th></tr>
+        <tr><td>Luật đếm ngón</td><td>0.830</td><td>0.836</td></tr>
+        <tr class="hl"><td>MLP tự train</td><td>0.983</td><td>0.996</td></tr>
+      </table>
+      <p class="cap">Luật chỉ nhận ra 31% tay "không cử chỉ", tức là sẽ kích hoạt nhầm khi người chơi không có ý định.</p>
+    </div>
+    <div class="imgbox"><img class="fit" src="confusion-matrix.png" alt="Ma trận nhầm lẫn trên test"></div>
+  </div>
+</section>
+
+<!-- 6. Lỗi -->
+<section class="slide">
+  <div class="kicker">4 · Phân tích lỗi</div>
+  <h2>Cả 3 lỗi đều do landmark sai, không phải do MLP</h2>
+  <div class="errs">
+    <div><img src="errors/err00_palm_as_fist_0.98.jpg" alt="">
+      <div class="lab">palm → fist <span class="red">(0.98)</span></div>
+      <div class="why">Ngược sáng: các đầu ngón bị đặt vào giữa lòng bàn tay. Ngưỡng confidence không cứu được.</div></div>
+    <div><img src="errors/err01_like_as_one_0.92.jpg" alt="">
+      <div class="lab">like → one <span class="red">(0.92)</span></div>
+      <div class="why">Ảnh mờ, tay nhỏ: ngón cái bị gán vào chuỗi khớp của ngón trỏ.</div></div>
+    <div><img src="errors/err02_peace_as_one_0.54.jpg" alt="">
+      <div class="lab">peace → one <span class="gold">(0.54)</span></div>
+      <div class="why">Chữ V khép sát. Bộ ổn định 4/5 frame trong app có thể sửa được lỗi kiểu này.</div></div>
+  </div>
+  <p style="margin-top:26px;">Bài học: <b>MLP chỉ tốt bằng landmark nó nhận được.</b> Nút thắt là bước tìm tay (88% số tay được tìm thấy).</p>
+</section>
+
+<!-- 7. App + demo -->
+<section class="slide">
+  <div class="kicker">5 · App</div>
+  <h2>Từ cử chỉ ra hành động</h2>
+  <div class="grid2" style="grid-template-columns: 0.95fr 1.05fr;">
+    <div>
+      <p><span class="emoji">☝</span>Vẽ neon theo đầu ngón trỏ</p>
+      <p><span class="emoji">✌</span>Biến hình: tóc vàng và hào quang</p>
+      <p><span class="emoji">🖐</span>Lốc xoáy bám theo lòng bàn tay</p>
+      <p><span class="emoji">👍</span>Đổi màu bút · <span class="emoji">✊</span>giữ 1 s để xoá</p>
+      <p style="margin-top:10px;"><span class="emoji">✊✊</span><b>Tích năng lượng</b> trong 1,5 s</p>
+      <p><span class="emoji">💥</span>Đầy rồi <b class="gold">thả tay</b>: bắn chưởng <b>10 giây</b>, tia bám theo tay</p>
+      <p class="cap" style="margin-top:16px;">Máy trạng thái <b>idle → charging → firing</b>. Phải thấy tư thế vỡ 4 frame liền mới tính là thả tay, nên mất dấu tay 1–2 frame không gây bắn sớm.</p>
+    </div>
+    <div class="imgbox"><img class="fit" src="demo/demo.gif" alt="Demo: tích năng lượng rồi bắn chưởng"></div>
+  </div>
+</section>
+
+<!-- 8. Kịch bản demo trực tiếp -->
+<section class="slide">
+  <div class="kicker">Demo trực tiếp</div>
+  <h2>Kịch bản khoảng 60 giây</h2>
+  <div class="grid2">
+    <ol class="demo-steps" style="list-style:none;">
+      <li style="position:relative;">☝ Vẽ một nét neon, rồi 👍 đổi màu</li>
+      <li style="position:relative;">✌ <b>Biến hình</b>: tóc chuyển vàng</li>
+      <li style="position:relative;">🖐 Xoè tay để hiện lốc xoáy</li>
+      <li style="position:relative;">✊✊ Chụm hai nắm tay, chờ thanh năng lượng đầy</li>
+      <li style="position:relative;"><b class="gold">Thả tay</b>: chưởng bắn 10 giây, di chuyển tay để lái tia</li>
+      <li style="position:relative;">Chỉ vào góc màn hình: đồng hồ <b>FPS</b></li>
+    </ol>
+    <div class="card" style="align-self:start;">
+      <h3>Chuẩn bị trước khi lên</h3>
+      <ul>
+        <li style="font-size:22px;"><code>python src/app.py</code>, phím <b>c</b> xoá, <b>q</b> thoát</li>
+        <li style="font-size:22px;">Đứng thẳng mặt camera, có đèn phía trước (tránh ngược sáng)</li>
+        <li style="font-size:22px;">Đứng cách camera khoảng 0,7–1 m để thấy cả hai tay</li>
+        <li style="font-size:22px;">Không để người khác lọt vào khung (app chỉ theo dõi 2 tay)</li>
+        <li style="font-size:22px;">Dự phòng: mở <code>docs/demo/demo.mp4</code></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 9. Tốc độ -->
+<section class="slide">
+  <div class="kicker">5 · Tốc độ</div>
+  <h2>Từ 12 lên 27–30 FPS trên CPU</h2>
+  <div class="grid2">
+    <div>
+      <h3>Đo trước rồi mới tối ưu</h3>
+      <p style="font-size:23px;">Mỗi frame trước đây cộng dồn: nhận diện tay 26 ms, tách tóc 31 ms, vẽ hiệu ứng 38–50 ms</p>
+      <ul style="margin-top:12px;">
+        <li style="font-size:23px;"><b>Chạy song song</b>: nhận diện tay và tách tóc ở luồng riêng (MediaPipe nhả GIL)</li>
+        <li style="font-size:23px;"><b>Quầng sáng</b> chỉ tính một lượt, phần blur rộng chạy ở 1/4 độ phân giải</li>
+        <li style="font-size:23px;">Vignette và nhuộm tóc dùng <code>cv2.blendLinear</code> và LUT thay cho phép tính float bằng numpy</li>
+      </ul>
+    </div>
+    <div class="card" style="align-self:start;">
+      <h3>FPS trên webcam (trung vị của mỗi lần đo 10 s)</h3>
+      <p style="font-size:22px;">Trước: tuần tự, khi biến hình</p>
+      <div class="bar"><i style="width:40%; background:#5d6b82"></i></div><p class="cap" style="margin:0 0 12px;">~12 FPS</p>
+      <p style="font-size:22px;">Sau: khi biến hình</p>
+      <div class="bar"><i style="width:90%; background:var(--gold)"></i></div><p class="cap" style="margin:0 0 12px;">27 FPS (phân vị 10%: 22 FPS)</p>
+      <p style="font-size:22px;">Sau: chế độ thường</p>
+      <div class="bar"><i style="width:100%; background:var(--cyan)"></i></div><p class="cap" style="margin:0;">30 FPS, bằng giới hạn của camera</p>
+    </div>
+  </div>
+</section>
+
+<!-- 10. Hạn chế -->
+<section class="slide">
+  <div class="kicker">7 · Hạn chế và bước tiếp</div>
+  <h2>App sẽ hỏng ở đâu ngoài đời</h2>
+  <div class="grid2">
+    <div>
+      <ul>
+        <li><b>Ngược sáng, tay mờ hoặc nhỏ</b>: landmark sai thì MLP sai theo, với confidence cao</li>
+        <li><b>Nhiều người</b> trong khung: có thể ghép tay của hai người thành "hai nắm tay"</li>
+        <li><b>Tư thế chuyển tiếp</b> giữa hai cử chỉ không có trong dữ liệu ảnh tĩnh</li>
+        <li>Mới đo trên ảnh tĩnh, <b>chưa có tập test trên video</b> webcam</li>
+      </ul>
+    </div>
+    <div class="card" style="align-self:start;">
+      <h3>Nếu có thêm một tuần</h3>
+      <ul>
+        <li style="font-size:23px;">Quay video webcam của vài người, gán nhãn theo đoạn, đo cả độ trễ đổi cử chỉ</li>
+        <li style="font-size:23px;">Thêm dữ liệu ngược sáng; thử CNN nhỏ trên crop tay</li>
+        <li style="font-size:23px;">Thêm lớp riêng cho tư thế chưởng hai tay</li>
+        <li style="font-size:23px;">Đưa lên web (MediaPipe JS cộng ONNX) để chạy trên điện thoại</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 11. Kết -->
+<section class="slide">
+  <div style="flex:1; display:flex; flex-direction:column; justify-content:center; align-items:flex-start;">
+    <div class="kicker">Tóm lại</div>
+    <h1 style="font-size:52px;">Dữ liệu công khai, chia theo người,<br>chọn trên val, đo test <span class="gold">một lần</span></h1>
+    <div class="grid3" style="margin-top:40px; width:100%;">
+      <div class="card"><div class="big gold" style="font-size:52px;">0.996</div><div class="cap">macro-F1 test, người mới</div></div>
+      <div class="card"><div class="big cyan" style="font-size:52px;">0.877</div><div class="cap">đầu-cuối, tính cả tay bị bỏ sót</div></div>
+      <div class="card"><div class="big green" style="font-size:52px;">27–30</div><div class="cap">FPS trên laptop chỉ có CPU</div></div>
+    </div>
+    <p class="muted" style="margin-top:36px; font-size:28px;">Cảm ơn thầy cô và các bạn. Mời đặt câu hỏi.</p>
+  </div>
+</section>
+
+</div>
+<div id="hud"></div>
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  const stage = document.getElementById('stage');
+  let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+  function fit() {
+    const s = Math.min(innerWidth / 1280, innerHeight / 720) * 0.98;
+    stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((el, k) => el.classList.toggle('on', k === i));
+    document.getElementById('hud').textContent = `${i + 1} / ${slides.length}`;
+    document.getElementById('prog').style.width = `${(i + 1) / slides.length * 100}%`;
+    history.replaceState(null, '', `#${i + 1}`);
+  }
+  addEventListener('keydown', e => {
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key.toLowerCase() === 'f') {
+      document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    }
+  });
+  addEventListener('click', e => { if (e.button === 0) show(i + (e.clientX > innerWidth / 3 ? 1 : -1)); });
+  addEventListener('resize', fit);
+  fit(); show(i);
+</script>
+</body>
+</html>

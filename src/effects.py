@@ -39,9 +39,11 @@ THEMES = {  # màu năng lượng: thường (xanh) và khi biến hình tóc v�
 
 def add_glow(base: np.ndarray, layer: np.ndarray, strength: float = 1.0) -> np.ndarray:
     """Cộng lớp sáng (nền đen) lên ảnh, kèm hai tầng quầng sáng mờ."""
-    small = cv2.resize(layer, (layer.shape[1] // 2, layer.shape[0] // 2))  # blur ở nửa độ phân giải cho nhanh
-    blur1 = cv2.resize(cv2.GaussianBlur(small, (0, 0), 4), (layer.shape[1], layer.shape[0]))
-    blur2 = cv2.resize(cv2.GaussianBlur(small, (0, 0), 12), (layer.shape[1], layer.shape[0]))
+    h, w = layer.shape[:2]
+    small = cv2.resize(layer, (w // 2, h // 2), interpolation=cv2.INTER_AREA)  # quầng hẹp: nửa độ phân giải
+    tiny = cv2.resize(small, (w // 4, h // 4), interpolation=cv2.INTER_AREA)   # quầng rộng: 1/4 độ phân giải
+    blur1 = cv2.resize(cv2.GaussianBlur(small, (0, 0), 4), (w, h))
+    blur2 = cv2.resize(cv2.GaussianBlur(tiny, (0, 0), 6), (w, h))
     glow = cv2.addWeighted(blur1, strength, blur2, strength, 0)
     return cv2.add(cv2.add(base, glow), layer)
 
@@ -89,15 +91,16 @@ _vignette = {}
 
 
 def vignette(frame, strength, color=(255, 170, 40)):
-    """Viền màu tối dần ra mép khung hình (cache mặt nạ theo kích thước)."""
+    """Viền màu tối dần ra mép khung hình (cache mặt nạ theo kích thước, trộn bằng cv2.blendLinear cho nhanh)."""
     h, w = frame.shape[:2]
-    if (h, w) not in _vignette:
+    key = (h, w, round(strength, 3), color)
+    if key not in _vignette:
         y, x = np.ogrid[:h, :w]
         d = np.sqrt(((x - w / 2) / (w / 2)) ** 2 + ((y - h / 2) / (h / 2)) ** 2)
-        _vignette[(h, w)] = np.clip((d - 0.55) / 0.6, 0, 1).astype(np.float32)[..., None]
-    m = _vignette[(h, w)] * strength
-    out = frame.astype(np.float32) * (1 - m) + np.array(color, np.float32) * m
-    return out.clip(0, 255).astype(np.uint8)
+        m = (np.clip((d - 0.55) / 0.6, 0, 1) * strength).astype(np.float32)
+        _vignette[key] = (np.full((h, w, 3), color, np.uint8), 1 - m, m)
+    tint, keep, mix = _vignette[key]
+    return cv2.blendLinear(frame, tint, keep, mix)
 
 
 def flash(frame, ratio):
@@ -268,20 +271,22 @@ def refine_hair(mask, face):
     return m * keep * (1 - face_ellipse_mask(mask.shape, face))
 
 
+_GOLD_LUT = [np.clip(np.clip(0.45 + 1.8 * np.arange(256) / 255, 0, 1.35) * c, 0, 255).astype(np.uint8)
+             for c in (30, 200, 255)]  # độ sáng xám → màu vàng theo từng kênh BGR, giữ vân tóc
+
+
 def golden_hair(frame, mask, strength=1.0):
     """Nhuộm vùng tóc (mask đã qua refine_hair, cùng cỡ frame) sang vàng rực mà vẫn giữ vân tóc.
     Chỉ xử lý trong hình chữ nhật bao vùng tóc cho nhanh."""
-    ys, xs = np.nonzero(mask > 0.02)
-    if len(xs) == 0:
+    x0, y0, bw, bh = cv2.boundingRect((mask > 0.02).astype(np.uint8))
+    if bw == 0 or bh == 0:
         return frame
-    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-    roi = frame[y0:y1, x0:x1].astype(np.float32)
-    m = (mask[y0:y1, x0:x1] * strength)[..., None]
-    gray = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
-    tex = np.clip(0.45 + 1.8 * gray, 0, 1.35)[..., None]
-    gold = np.array([30, 200, 255], np.float32) * tex
+    roi = frame[y0:y0 + bh, x0:x0 + bw]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    gold = cv2.merge([cv2.LUT(gray, lut) for lut in _GOLD_LUT])
+    m = np.ascontiguousarray(mask[y0:y0 + bh, x0:x0 + bw] * (0.9 * strength), dtype=np.float32)
     out = frame.copy()
-    out[y0:y1, x0:x1] = (roi * (1 - 0.9 * m) + gold * 0.9 * m).clip(0, 255).astype(np.uint8)
+    out[y0:y0 + bh, x0:x0 + bw] = cv2.blendLinear(roi, gold, 1 - m, m)
     return out
 
 
@@ -302,8 +307,8 @@ def hair_aura(layer, mask, face, t, seed, particles=None, scale=1):
     ring = np.clip(grown.astype(np.float32) + lift - 2 * hard, 0, 1)
     ring *= 1 - face_ellipse_mask(mask.shape, face, 1.15)
     ring = cv2.GaussianBlur(ring, (0, 0), 1.5) * (0.75 + 0.25 * math.sin(t * 31))
-    ring = cv2.resize(ring, (layer.shape[1], layer.shape[0]))
-    layer[:] = cv2.add(layer, (ring[..., None] * np.array([10, 140, 230], np.float32)).astype(np.uint8))
+    color_ring = (ring[..., None] * np.array([10, 140, 230], np.float32)).astype(np.uint8)  # tô màu ở cỡ nhỏ
+    cv2.add(layer, cv2.resize(color_ring, (layer.shape[1], layer.shape[0])), dst=layer)
     ys, xs = np.nonzero(hard)
     ys, xs = ys * scale, xs * scale
     top = ys < np.percentile(ys, 30)  # đỉnh tóc
@@ -347,9 +352,6 @@ class NeonCanvas:
     def clear(self):
         self.layer[:] = 0
         self.prev = None
-
-    def render(self, frame):
-        return add_glow(frame, self.layer, 0.8)
 
 
 # ---------- HUD ----------

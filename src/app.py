@@ -23,6 +23,7 @@ import collections
 import json
 import math
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -47,6 +48,7 @@ BEAM_GROW = 0.35               # thời gian tia vươn hết khung hình
 AIM_UP_CONE = math.radians(40)  # tia chĩa lên trong ±40° quanh phương thẳng đứng → bắn ngang
 CLOSE_HANDS = 0.30             # hai cổ tay cách nhau < 30% chiều rộng khung hình
 CLEAR_HOLD = 1.0
+HAIR_INTERVAL = 0.12           # webcam: tách tóc tối đa ~8 lần/giây, nhường CPU cho nhận diện tay
 NAMES = {"one": "VE", "peace": "BIEN HINH", "palm": "XOE", "fist": "NAM", "like": "DOI MAU", "no_gesture": "-"}
 
 
@@ -230,7 +232,7 @@ class HandMagic:
             fx.hair_aura(layer, hair[1], hair[2], t, seed, self.particles, scale=2)
             mode = mode or "BIEN HINH: TOC VANG"
         self.particles.step_and_draw(layer)
-        out = fx.add_glow(self.canvas.render(base), layer, 1.0)
+        out = fx.add_glow(base, cv2.add(layer, self.canvas.layer), 1.0)  # một lượt glow chung cho nét vẽ + hiệu ứng
         since = t - self.transform_at
         if since < 0.6:  # khoảnh khắc biến hình
             out = fx.flash(out, max(0.0, 1 - since / 0.25) * 0.8)
@@ -251,6 +253,116 @@ class HandMagic:
         cv2.rectangle(out, (w - 250, 20), (w - 236, 38), self.canvas.color, -1)
         fx.legend(out)
         return out
+
+
+def detect_hands(landmarker, frame, ts_ms):
+    """MediaPipe chạy trên ảnh CHƯA lật, giống ảnh HaGRID lúc train. Trả về [(pts, khoá tay, handedness)]."""
+    res = landmarker.detect_for_video(
+        mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)), ts_ms)
+    out, seen = [], set()
+    for lms, hd in zip(res.hand_landmarks, res.handedness):
+        name = hd[0].category_name
+        key = name if name not in seen else ("Left" if name == "Right" else "Right")
+        seen.add(key)
+        out.append((np.array([[p.x, p.y, p.z] for p in lms], np.float32), key, name))
+    return out
+
+
+class HairTracker:
+    """Tách tóc cho chế độ biến hình: Face Detector + Hair Segmenter ở nửa độ phân giải (tạo khi cần)."""
+
+    def __init__(self):
+        self.seg = self.face_det = None
+        self.last_ms = -1
+
+    def compute(self, frame, t, mirror):
+        """Trả về (mask cỡ frame, mask nửa độ phân giải, hộp mặt nửa độ phân giải) theo chiều hiển thị,
+        hoặc None nếu không thấy mặt."""
+        if self.seg is None:
+            self.seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+                base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "models" / "hair_segmenter.tflite")),
+                running_mode=vision.RunningMode.VIDEO, output_confidence_masks=True))
+            self.face_det = vision.FaceDetector.create_from_options(vision.FaceDetectorOptions(
+                base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "models" / "face_detector.tflite")),
+                running_mode=vision.RunningMode.VIDEO, min_detection_confidence=0.5))
+        ms = self.last_ms = max(self.last_ms + 1, int(t * 1000))
+        small = cv2.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2))
+        mp_small = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
+        dets = self.face_det.detect_for_video(mp_small, ms).detections
+        if not dets:
+            return None
+        b = max(dets, key=lambda d: d.bounding_box.width).bounding_box  # mặt lớn nhất = người chơi
+        face = (small.shape[1] - b.origin_x - b.width if mirror else b.origin_x, b.origin_y, b.width, b.height)
+        mask = self.seg.segment_for_video(mp_small, ms).confidence_masks[1].numpy_view().squeeze().astype(np.float32)
+        mask = cv2.flip(mask, 1) if mirror else mask
+        small_mask = fx.refine_hair(mask, face)
+        return cv2.resize(small_mask, (frame.shape[1], frame.shape[0])), small_mask, face
+
+
+class LivePipeline:
+    """Webcam: chạy nhận diện song song với vẽ hiệu ứng để tăng FPS.
+
+    - luồng camera: đọc khung mới nhất + chạy Hand Landmarker (~26 ms);
+    - luồng tóc: tách tóc trên khung mới nhất khi đang biến hình, tối đa ~8 lần/giây, mask dùng lại cho tới lần sau;
+    - luồng chính: phân loại cử chỉ, vẽ hiệu ứng, hiển thị.
+    MediaPipe nhả GIL khi suy luận nên các luồng chạy song song thật.
+    """
+
+    def __init__(self, cap, width, landmarker):
+        self.cap, self.width, self.landmarker = cap, width, landmarker
+        self.cond = threading.Condition()
+        self.latest = None      # (số thứ tự, frame, t, hands)
+        self.hair = None
+        self.want_hair = False  # luồng chính bật khi đang biến hình
+        self.mirror = True
+        self.running = True
+        self.t0 = time.time()
+        threading.Thread(target=self._camera_loop, daemon=True).start()
+        threading.Thread(target=self._hair_loop, daemon=True).start()
+
+    def _camera_loop(self):
+        seq, last_ms = 0, -1
+        while self.running:
+            ok, frame = self.cap.read()
+            if not ok:
+                break
+            frame = cv2.resize(frame, (self.width, int(frame.shape[0] * self.width / frame.shape[1])))
+            t = time.time() - self.t0
+            last_ms = max(last_ms + 1, int(t * 1000))
+            hands = detect_hands(self.landmarker, frame, last_ms)
+            seq += 1
+            with self.cond:
+                self.latest = (seq, frame, t, hands)
+                self.cond.notify_all()
+        with self.cond:
+            self.running = False
+            self.cond.notify_all()
+
+    def _hair_loop(self):
+        tracker, done = HairTracker(), 0
+        while self.running:
+            with self.cond:
+                self.cond.wait_for(lambda: not self.running or (self.latest and self.latest[0] > done), 0.1)
+                if not self.running or not self.latest or self.latest[0] <= done:
+                    continue
+                done, frame, t, _ = self.latest
+            if not self.want_hair:
+                self.hair = None
+                continue
+            start = time.time()
+            hair = tracker.compute(frame, t, self.mirror)
+            if hair is not None:  # không thấy mặt thì giữ mask cũ
+                self.hair = hair
+            time.sleep(max(0.0, HAIR_INTERVAL - (time.time() - start)))
+
+    def next(self, after_seq):
+        """Chờ khung mới hơn after_seq; trả về (seq, frame, t, hands) hoặc None khi camera dừng."""
+        with self.cond:
+            self.cond.wait_for(lambda: not self.running or (self.latest and self.latest[0] > after_seq))
+            return self.latest if self.running else None
+
+    def stop(self):
+        self.running = False
 
 
 def main() -> None:
@@ -275,51 +387,36 @@ def main() -> None:
         running_mode=vision.RunningMode.VIDEO, num_hands=2,
         min_hand_detection_confidence=0.5, min_hand_presence_confidence=0.5, min_tracking_confidence=0.5))
 
-    segmenter = face_det = hair = None  # tạo khi lần đầu biến hình
-    writer, app, frame_i, t0 = None, None, 0, time.time()
-    fps_ema, last = 0.0, time.time()
+    # video: chạy tuần tự, thời gian theo số frame (chạy lại ra cùng kết quả); webcam: chạy song song
+    live = None if is_file else LivePipeline(cap, args.width, landmarker)
+    tracker, hair = HairTracker(), None
+    writer, app, frame_i, seq = None, None, 0, 0
+    fps_ema, last, last_t = 0.0, time.time(), None
     while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        frame = cv2.resize(frame, (args.width, int(frame.shape[0] * args.width / frame.shape[1])))
+        if live:
+            item = live.next(seq)
+            if item is None:
+                break
+            seq, frame, t, raw_hands = item
+            dt = max(1e-3, t - last_t) if last_t is not None else 1 / fps_src
+            last_t = t
+        else:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frame = cv2.resize(frame, (args.width, int(frame.shape[0] * args.width / frame.shape[1])))
+            t, dt = frame_i / fps_src, 1 / fps_src
+            raw_hands = detect_hands(landmarker, frame, int(t * 1000))
         app = app or HandMagic(frame.shape)
         now = time.time()
-        # video: thời gian theo số frame (chạy lại ra cùng kết quả); webcam: theo đồng hồ
-        t = frame_i / fps_src if is_file else now - t0
-        dt = 1 / fps_src if is_file else max(1e-3, now - last)
-        # MediaPipe chạy trên ảnh CHƯA lật, giống ảnh HaGRID lúc train
-        res = landmarker.detect_for_video(
-            mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)), int(t * 1000))
-        hands, seen = [], set()
-        for lms, hd in zip(res.hand_landmarks, res.handedness):
-            name = hd[0].category_name
-            key = name if name not in seen else ("Left" if name == "Right" else "Right")
-            seen.add(key)
-            pts = np.array([[p.x, p.y, p.z] for p in lms], np.float32)
-            label, conf = app.classify(pts, name)
-            hands.append((pts, key, label, conf))
-        if not app.golden:
+        hands = [(pts, key, *app.classify(pts, name)) for pts, key, name in raw_hands]
+        if live:
+            live.want_hair, live.mirror = app.golden, mirror
+            hair = live.hair if app.golden else None
+        elif not app.golden:
             hair = None
         elif frame_i % 2 == 0 or hair is None:  # tách tóc cách một frame một lần, frame lẻ dùng lại mask cũ
-            if segmenter is None:
-                segmenter = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
-                    base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "models" / "hair_segmenter.tflite")),
-                    running_mode=vision.RunningMode.VIDEO, output_confidence_masks=True))
-                face_det = vision.FaceDetector.create_from_options(vision.FaceDetectorOptions(
-                    base_options=mpt.BaseOptions(model_asset_path=str(ROOT / "models" / "face_detector.tflite")),
-                    running_mode=vision.RunningMode.VIDEO, min_detection_confidence=0.5))
-            small = cv2.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2))  # nửa độ phân giải cho nhanh
-            mp_small = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
-            dets = face_det.detect_for_video(mp_small, int(t * 1000)).detections
-            if dets:
-                b = max(dets, key=lambda d: d.bounding_box.width).bounding_box  # mặt lớn nhất = người chơi
-                face = (small.shape[1] - b.origin_x - b.width if mirror else b.origin_x, b.origin_y, b.width, b.height)
-                seg = segmenter.segment_for_video(mp_small, int(t * 1000))
-                mask = seg.confidence_masks[1].numpy_view().squeeze().astype(np.float32)
-                mask = cv2.flip(mask, 1) if mirror else mask
-                small_mask = fx.refine_hair(mask, face)  # lọc ở nửa độ phân giải cho nhanh
-                hair = (cv2.resize(small_mask, (frame.shape[1], frame.shape[0])), small_mask, face)
+            hair = tracker.compute(frame, t, mirror) or hair
         out = app.step(cv2.flip(frame, 1) if mirror else frame, hands, t, dt, mirror, hair)
         fps_ema = 0.9 * fps_ema + 0.1 / max(now - last, 1e-3)
         last = now
@@ -336,7 +433,7 @@ def main() -> None:
                 next_slot = now
             if is_file:
                 writer.write(out)
-            else:  # webcam: app chạy chậm hơn fps_src nên lặp khung theo thời gian thực, video không bị tua nhanh
+            else:  # webcam: app có thể chậm hơn fps_src nên lặp khung theo thời gian thực, video không bị tua nhanh
                 while next_slot <= now:
                     writer.write(out)
                     next_slot += 1 / fps_src
@@ -352,6 +449,9 @@ def main() -> None:
             if key == ord("s"):
                 app.want_snapshot = True
         frame_i += 1
+    if live:
+        live.stop()
+        time.sleep(0.1)
     cap.release()
     if writer:
         writer.release()

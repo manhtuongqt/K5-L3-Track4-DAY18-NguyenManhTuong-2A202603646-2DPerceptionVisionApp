@@ -145,7 +145,19 @@ Mask tóc được lọc trong `refine_hair` theo ba bước:
 - bỏ phần có xác suất thấp;
 - khoét vùng mặt để mặt không bị nhuộm.
 
-Toàn bộ chạy ở nửa độ phân giải, cách một frame chạy một lần. Trên laptop CPU, app khoảng 12 FPS khi đang biến hình, đo trên video thử ở 960×540 trong lúc ghi file.
+Toàn bộ chạy ở nửa độ phân giải.
+
+**Tốc độ** (laptop chỉ có CPU, khung 960 px, webcam 640×480 @ 30 FPS):
+- Bản đầu chạy tuần tự, khoảng 12 FPS khi biến hình. Mỗi frame cộng dồn: nhận diện tay khoảng 26 ms, tách tóc khoảng 31 ms, vẽ hiệu ứng 38–50 ms.
+- Ba thay đổi ở bản hiện tại:
+  - Với webcam, nhận diện tay và tách tóc chạy ở luồng riêng, song song với luồng vẽ (lớp `LivePipeline`). Tóc được tách tối đa 8 lần mỗi giây.
+  - Quầng sáng chỉ tính một lượt, phần blur rộng chạy ở 1/4 độ phân giải.
+  - Vignette, nhuộm tóc và hào quang dùng `cv2.blendLinear`/LUT thay cho phép tính float trên cả khung hình.
+- Thời gian vẽ còn 16–21 ms.
+- Đo trên webcam (log trong lúc chạy thử, mỗi lần 10 s):
+  - chế độ thường: 30 FPS, bằng giới hạn của camera;
+  - khi biến hình: trung vị 27 FPS, phân vị 10% là 22 FPS.
+- Khi chạy từ file video, app vẫn chạy tuần tự, nên kết quả chạy lại giống hệt nhau.
 
 **Hiệu ứng** ([`src/effects.py`](src/effects.py)) đều vẽ tay bằng OpenCV, không dùng hình, âm thanh hay tên nhân vật có bản quyền. Kỹ thuật tham khảo, tôi tự viết lại chứ không chép code:
 - [Ashfak-Kausik/Kamehameha](https://github.com/Ashfak-Kausik/Kamehameha) (repo không ghi license): tia côn nhiều lớp với lõi trắng, tia vươn dần, hướng tia theo bàn tay, chớp trắng và vignette.
