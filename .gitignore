@@ -6,3 +6,7 @@ runs/
 .env
 dataset/labels/*.cache
 /yolo26n.pt
+
+# Dữ liệu tải về (ảnh HaGRID có mặt người, tải lại bằng src/download_data.py)
+data/
+outputs/

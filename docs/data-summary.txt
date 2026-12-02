@@ -1,0 +1,18 @@
+Nguồn: HaGRID Sample 30k 384p (cj-mills/hagrid-sample-30k-384p @ 40b00da), CC BY-SA 4.0
+Lớp dùng: ['fist', 'like', 'one', 'palm', 'peace'] + no_gesture (tay thứ hai không ra cử chỉ)
+Ảnh: 5000 · người: 2538 · box tay gán nhãn: 6159
+MediaPipe ghép được: 5375 tay (87.3%); bỏ sót 784 box
+
+Bỏ sót theo nhãn (box không có tay MediaPipe nào ghép được với IoU >= 0.3):
+  fist           91/ 1000 (9.1%)
+  palm           54/ 1000 (5.4%)
+  one           110/ 1000 (11.0%)
+  peace          81/ 1000 (8.1%)
+  like          139/ 1000 (13.9%)
+  no_gesture    309/ 1159 (26.7%)
+
+Số người và số tay theo split (người không trùng giữa các split):
+  train: 1810 người,  3500 ảnh,  3788 tay · fist=649, palm=670, one=626, peace=650, like=591, no_gesture=602
+  val  :  352 người,   749 ảnh,   792 tay · fist=128, palm=145, one=122, peace=127, like=137, no_gesture=133
+  test :  376 người,   751 ảnh,   795 tay · fist=132, palm=131, one=142, peace=142, like=133, no_gesture=115
+Kiểm rò rỉ: số người trùng train∩val, train∩test, val∩test = [0, 0, 0]

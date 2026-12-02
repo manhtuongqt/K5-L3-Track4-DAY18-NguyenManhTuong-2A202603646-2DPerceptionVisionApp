@@ -1,0 +1,9 @@
+# Python 3.10+ · chỉ cần CPU
+mediapipe==1.2.3
+opencv-contrib-python==5.1.0.95
+numpy==2.2.6
+scikit-learn==1.7.2
+joblib==1.6.0
+pandas==2.3.3
+pyarrow==25.0.1
+matplotlib==3.10.9

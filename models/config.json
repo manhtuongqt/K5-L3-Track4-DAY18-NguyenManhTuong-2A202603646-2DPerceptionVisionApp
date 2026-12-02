@@ -1,0 +1,36 @@
+{
+  "chosen_config": "h256-128_a1e-3",
+  "chosen_epoch": 15,
+  "val_macro_f1_argmax": 0.9828,
+  "val_acc_argmax": 0.9836,
+  "confidence_threshold": 0.5,
+  "val_macro_f1_by_threshold": {
+    "0.0": 0.9828,
+    "0.3": 0.9828,
+    "0.4": 0.9828,
+    "0.5": 0.9828,
+    "0.6": 0.9803,
+    "0.7": 0.9754,
+    "0.8": 0.9707,
+    "0.9": 0.966
+  },
+  "rule_ratio": 1.1,
+  "rule_val_macro_f1_by_ratio": {
+    "1.0": 0.7696,
+    "1.05": 0.8036,
+    "1.1": 0.8299,
+    "1.2": 0.5978,
+    "1.3": 0.3783
+  },
+  "classes": [
+    "fist",
+    "like",
+    "no_gesture",
+    "one",
+    "palm",
+    "peace"
+  ],
+  "seed": 18,
+  "n_train": 3788,
+  "n_val": 792
+}
