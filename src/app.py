@@ -333,7 +333,13 @@ def main() -> None:
                 Path(args.save).parent.mkdir(parents=True, exist_ok=True)
                 writer = cv2.VideoWriter(args.save, cv2.VideoWriter_fourcc(*"mp4v"), fps_src,
                                          (out.shape[1], out.shape[0]))
-            writer.write(out)
+                next_slot = now
+            if is_file:
+                writer.write(out)
+            else:  # webcam: app chạy chậm hơn fps_src nên lặp khung theo thời gian thực, video không bị tua nhanh
+                while next_slot <= now:
+                    writer.write(out)
+                    next_slot += 1 / fps_src
         if not args.headless:
             cv2.imshow("Hand Magic", out)
             key = cv2.waitKey(1) & 0xFF

@@ -9,6 +9,8 @@ Riêng tư (RULES: không đưa mặt người lạ lên repo):
   và vị trí đó được tiếp tục làm mờ 1.5 s để detector bỏ sót vài frame cũng không lộ.
 - --blur-bottom: làm mờ thêm dải từ 68% chiều cao xuống đáy, trừ đúng cột dưới mặt người chơi. Dùng khi
   phía sau có người ngồi mà detector có thể bỏ sót (mặt bị che, quá nhỏ).
+- --no-blur: tắt làm mờ, chỉ cắt + nén. Dùng khi đã kiểm tra bằng mắt là khung hình không có người lạ;
+  detector có thể nhận nhầm bàn tay / mặt bị tay che của chính người chơi thành "mặt khác".
 Cần ffmpeg trong PATH.
 """
 from __future__ import annotations
@@ -47,6 +49,7 @@ def main() -> None:
     ap.add_argument("--gif-start", type=float, default=0.0, help="giây, tính trên video đã cắt")
     ap.add_argument("--gif-dur", type=float, default=6.0)
     ap.add_argument("--blur-bottom", action="store_true")
+    ap.add_argument("--no-blur", action="store_true")
     args = ap.parse_args()
 
     det = vision.FaceDetector.create_from_options(vision.FaceDetectorOptions(
@@ -63,6 +66,12 @@ def main() -> None:
         if not ok or (args.end is not None and cap.get(cv2.CAP_PROP_POS_MSEC) / 1000 > args.end):
             break
         h, w = f.shape[:2]
+        if args.no_blur:
+            if writer is None:
+                writer = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+            writer.write(f)
+            n += 1
+            continue
         rgb = cv2.cvtColor(f, cv2.COLOR_BGR2RGB)
         boxes = [(b.bounding_box.origin_x, b.bounding_box.origin_y, b.bounding_box.width, b.bounding_box.height)
                  for b in det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)).detections]

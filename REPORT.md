@@ -155,6 +155,21 @@ Toàn bộ chạy ở nửa độ phân giải, cách một frame chạy một l
 
 Demo: docs/demo/demo.mp4
 
+Video ([`docs/demo/demo.mp4`](docs/demo/demo.mp4), 41 s, 3.1 MB) quay bằng webcam laptop, chỉ có tôi trong khung hình. Nội dung theo thời gian:
+- 0–6 s: vẽ neon bằng ngón trỏ;
+- khoảng 7 s: giơ ✌ để bật tóc vàng;
+- 13–24 s: lốc xoáy trên lòng bàn tay;
+- 25–29 s: hai tay tích năng lượng, rồi thả tay;
+- 29.5–38.7 s: chưởng bắn liên tục khoảng 10 s;
+- sau đó: quay về trạng thái chờ.
+
+Ghi chú trung thực về hậu kỳ:
+- Bản ghi gốc bị nhanh khoảng 2–4 lần, vì app chạy 8–13 FPS nhưng file được ghi ở 30 FPS. Tôi đã sửa lỗi này trong `app.py`: khi lưu từ webcam, mỗi khung được lặp lại theo đồng hồ thực.
+- Video nộp được dãn lại thời gian bằng ffmpeg theo FPS đo được trên HUD của từng đoạn, và cắt bỏ đoạn thừa ở cuối.
+- Không thêm hay sửa hiệu ứng nào. Vì khung hình không có người lạ, video được nén bằng `src/make_demo.py --no-blur`.
+
+![Demo: tích năng lượng rồi bắn chưởng](docs/demo/demo.gif)
+
 Ảnh minh hoạ hiệu ứng ([`docs/effects-preview.jpg`](docs/effects-preview.jpg)) là **khung hình giả lập**: landmark thật của các tay trong train được đưa thẳng vào máy trạng thái, không qua camera. Thứ tự các ô: tích năng lượng, hai khung bắn chưởng, lốc xoáy, vẽ neon. Hiệu ứng tóc vàng xem trong demo.
 
 ![Hiệu ứng (khung hình giả lập)](docs/effects-preview.jpg)
