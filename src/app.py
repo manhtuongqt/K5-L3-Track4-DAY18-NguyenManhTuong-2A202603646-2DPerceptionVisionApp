@@ -3,7 +3,8 @@
     python src/app.py                                   # webcam 0, mở cửa sổ
     python src/app.py --source video.mp4 --save docs/demo/demo.mp4 --headless
 
-Cử chỉ do MLP tự train phân loại (models/gesture_mlp.joblib), mỗi tay được ổn định qua 5 frame:
+Cử chỉ do MLP tự train phân loại (models/gesture_mlp.joblib, hoặc gesture_mlp_b.joblib nếu model B thắng trên
+val), mỗi tay được ổn định qua 5 frame:
   ☝ one     : vẽ neon theo đầu ngón trỏ
   ✌ peace   : biến hình: bật/tắt tóc vàng rực + hào quang (năng lượng chuyển sang màu vàng)
   🖐 palm    : lốc xoáy năng lượng neo trên lòng bàn tay (một tay)
@@ -69,8 +70,11 @@ class Stabilizer:
 
 class HandMagic:
     def __init__(self, shape):
-        self.model = joblib.load(ROOT / "models" / "gesture_mlp.joblib")
-        self.tau = json.loads((ROOT / "models" / "config.json").read_text())["confidence_threshold"]
+        # model B (HaGRID + webcam tự làm) chỉ được dùng khi đã thắng A trên val (models/config_b.json, app_model)
+        cfg_b = ROOT / "models" / "config_b.json"
+        sfx = "_b" if cfg_b.exists() and json.loads(cfg_b.read_text()).get("app_model") == "B" else ""
+        self.model = joblib.load(ROOT / "models" / f"gesture_mlp{sfx}.joblib")
+        self.tau = json.loads((ROOT / "models" / f"config{sfx}.json").read_text())["confidence_threshold"]
         self.canvas = fx.NeonCanvas(shape)
         self.particles = fx.Particles()
         self.stab = {"Left": Stabilizer(), "Right": Stabilizer()}

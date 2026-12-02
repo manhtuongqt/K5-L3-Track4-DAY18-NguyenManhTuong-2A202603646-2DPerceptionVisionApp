@@ -1,15 +1,19 @@
 """Train bộ phân loại cử chỉ (MLP trên landmark) và chọn mọi cấu hình trên VAL.
 
-    python src/train.py
+    python src/train.py                 # model A: chỉ HaGRID
+    python src/train.py --with-webcam   # model B: HaGRID train + webcam s1, chọn trên HaGRID val + webcam s2
 
-Đọc data/processed/hands.csv (do src/prepare_data.py tạo). Không đọc dòng nào của split test.
-Ghi:
+Đọc data/processed/hands.csv (do src/prepare_data.py tạo) và webcam/hands.csv (src/prepare_webcam.py).
+Không đọc dòng nào của split test (HaGRID test, webcam s3).
+Ghi (model B dùng hậu tố -b / _b, không ghi đè model A):
   docs/train-log.csv        log từng epoch của mọi cấu hình
   models/gesture_mlp.joblib model đã chọn (StandardScaler + MLP)
   models/config.json        cấu hình, epoch, ngưỡng confidence và hệ số luật baseline đã chọn trên val
+  docs/webcam-selection.txt (chỉ model B) so A với B trên cùng val để chọn model cho app
 """
 from __future__ import annotations
 
+import argparse
 import copy
 import csv
 import json
@@ -48,6 +52,18 @@ def load(split: str) -> pd.DataFrame:
     return df[df.split == split].reset_index(drop=True)
 
 
+def load_webcam(split: str) -> pd.DataFrame:
+    """Tay webcam tự làm của một split (bỏ các tay bị loại khi rà nhãn)."""
+    assert split != "test", "train.py không được đọc test"
+    df = pd.read_csv(ROOT / "webcam" / "hands.csv")
+    df = df[(df.split == split) & (~df.rejected)]
+    return df[["label", "handedness", *RAW]].assign(user_id=f"webcam_{split}").reset_index(drop=True)
+
+
+def macro_f1(model, df: pd.DataFrame, tau: float) -> float:
+    return f1_score(df.label, apply_threshold(model.predict_proba(featurize(df)), model.classes_, tau), average="macro")
+
+
 def featurize(df: pd.DataFrame) -> np.ndarray:
     raw = df[RAW].to_numpy(np.float32).reshape(-1, 21, 3)
     return np.stack([normalize(r, h) for r, h in zip(raw, df.handedness)])
@@ -59,7 +75,15 @@ def apply_threshold(proba: np.ndarray, classes: np.ndarray, tau: float) -> np.nd
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--with-webcam", action="store_true", help="model B: thêm dữ liệu webcam tự làm")
+    args = ap.parse_args()
+    sfx = "_b" if args.with_webcam else ""
     tr, va = load("train"), load("val")
+    if args.with_webcam:
+        hg_va, wc_va = va, load_webcam("val")
+        tr = pd.concat([tr, load_webcam("train")], ignore_index=True)
+        va = pd.concat([va, wc_va], ignore_index=True)
     Xtr, Xva = featurize(tr), featurize(va)
     ytr, yva = tr.label.to_numpy(), va.label.to_numpy()
     print(f"train {len(tr)} tay / {tr.user_id.nunique()} người · val {len(va)} tay / {va.user_id.nunique()} người")
@@ -111,12 +135,12 @@ def main() -> None:
     ratio = max(rule_scores, key=rule_scores.get)
 
     (ROOT / "docs").mkdir(exist_ok=True)
-    with open(ROOT / "docs" / "train-log.csv", "w", newline="") as f:
+    with open(ROOT / "docs" / f"train-log{sfx.replace('_', '-')}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(log_rows[0]))
         w.writeheader()
         for r in log_rows:
             w.writerow({k: (f"{v:.5f}" if isinstance(v, float) else v) for k, v in r.items()})
-    joblib.dump(model, ROOT / "models" / "gesture_mlp.joblib")
+    joblib.dump(model, ROOT / "models" / f"gesture_mlp{sfx}.joblib")
     cfg = {
         "chosen_config": best["config"], "chosen_epoch": best["epoch"],
         "val_macro_f1_argmax": round(best["val_macro_f1"], 4), "val_acc_argmax": round(best["val_acc"], 4),
@@ -127,7 +151,22 @@ def main() -> None:
         "classes": list(model.classes_), "seed": SEED,
         "n_train": len(tr), "n_val": len(va),
     }
-    (ROOT / "models" / "config.json").write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+    if args.with_webcam:  # chọn model cho app trên CÙNG val (HaGRID val + webcam s2), trước khi chạm vào s3
+        model_a = joblib.load(ROOT / "models" / "gesture_mlp.joblib")
+        tau_a = json.loads((ROOT / "models" / "config.json").read_text())["confidence_threshold"]
+        score = {name: {"val_gop": macro_f1(m, va, t), "val_hagrid": macro_f1(m, hg_va, t),
+                        "val_webcam_s2": macro_f1(m, wc_va, t)}
+                 for name, m, t in [("A", model_a, tau_a), ("B", model, tau)]}
+        pick = "B" if score["B"]["val_gop"] >= score["A"]["val_gop"] else "A"
+        cfg["webcam_val_scores"] = {k: {kk: round(vv, 4) for kk, vv in v.items()} for k, v in score.items()}
+        cfg["app_model"] = pick
+        lines = [f"So A (chỉ HaGRID) với B (HaGRID + webcam s1) trên val, mỗi model dùng ngưỡng của mình (A {tau_a}, B {tau})",
+                 f"{'':4s}{'val gộp':>10s}{'HaGRID val':>12s}{'webcam s2':>11s}"]
+        lines += [f"{k:4s}{v['val_gop']:10.4f}{v['val_hagrid']:12.4f}{v['val_webcam_s2']:11.4f}" for k, v in score.items()]
+        lines.append(f"Luật chốt trước (docs/webcam-protocol.md): chọn B nếu val gộp của B >= A -> app dùng {pick}")
+        (ROOT / "docs" / "webcam-selection.txt").write_text("\n".join(lines) + "\n")
+        print("\n".join(lines))
+    (ROOT / "models" / f"config{sfx}.json").write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
     print(f"Chọn {best['config']} epoch {best['epoch']}; ngưỡng {tau} (val macro-F1 {tau_scores[tau]:.4f});"
           f" luật: ratio {ratio} (val macro-F1 {rule_scores[ratio]:.4f})")
 
