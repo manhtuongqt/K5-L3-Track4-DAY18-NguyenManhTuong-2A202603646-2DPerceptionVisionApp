@@ -8,7 +8,7 @@
 - 👍 đổi màu bút;
 - 🖐 hiện lốc xoáy năng lượng bám theo lòng bàn tay;
 - giữ ✊ một giây để xoá;
-- chụm hai nắm tay ✊✊ để **tích năng lượng**, rồi xoè hai tay 🖐🖐 để **bắn chưởng** theo hướng bàn tay.
+- chụm hai nắm tay ✊✊ để **tích năng lượng**; khi đầy, **thả tay ra** để **bắn chưởng kéo dài 10 giây** theo hướng bàn tay.
 
 **Vai trò của model:** model là bộ phân loại cử chỉ tự train. App biến kết quả của model thành hành động: đếm thời gian giữ, tích năng lượng, quyết định bắn hay không.
 
@@ -124,12 +124,12 @@ Kết quả test: Macro-F1 = 0.9963
 1. MediaPipe tìm tối đa 2 bàn tay trên ảnh **chưa lật gương**, giống ảnh HaGRID lúc train.
 2. MLP phân loại từng tay. Xác suất cao nhất dưới 0.5 thì coi là `no_gesture`.
 3. **Bộ ổn định theo từng tay:** cử chỉ phải chiếm ≥ 4 trên 5 frame gần nhất mới được đổi, nên hiệu ứng không chớp theo từng frame.
-4. **Máy trạng thái** `idle → charging → firing` biến cử chỉ thành hành động:
+4. **Máy trạng thái** `idle → charging → firing` biến cử chỉ thành hành động. Trong lúc tích và bắn, các thao tác một tay bị khoá:
 
 | Cử chỉ | App làm gì |
 |---|---|
-| ✊ + ✊ hai cổ tay cách nhau < 30% bề rộng khung | Tích năng lượng: thanh năng lượng tăng dần, đầy sau 1,5 giây. Quả cầu xanh to dần, có tia điện phân nhánh và hạt sáng hút vào tâm |
-| rồi 🖐 + 🖐 trong vòng 1,2 giây, khi năng lượng ≥ 60% | **Bắn chưởng:** tia hình côn vươn dần ra, **hướng theo hướng từ cổ tay đến đầu ngón giữa** (làm mượt bằng trung bình góc 12 frame). Có chớp trắng, viền vignette và rung khung hình; tia dài và mạnh theo năng lượng đã tích. Năng lượng chưa đủ thì không bắn |
+| ✊ + ✊ hai cổ tay cách nhau < 30% bề rộng khung | Tích năng lượng: thanh năng lượng tăng dần, đầy sau 1,5 giây. Quả cầu to dần, có tia điện phân nhánh và hạt sáng hút vào tâm. Khi đầy, app hiện "THẢ TAY ĐỂ BẮN!" |
+| đầy rồi **thả tay ra** (xoè tay, tách tay hay hạ tay ra khỏi khung đều được) | **Bắn chưởng 10 giây.** Tư thế tích phải vỡ 4 frame liền mới tính là thả, để mất dấu tay 1–2 frame không gây bắn sớm. Tia hình côn vươn ra trong 0,35 giây, **bám theo tay** và **hướng theo hướng từ cổ tay đến đầu ngón giữa** (làm mượt bằng trung bình góc 12 frame). Nếu ngón tay chĩa lên trời, tức đang đẩy tay về phía camera, tia bắn ngang về phía tay đang đứng. Có chớp trắng, rung mạnh lúc phát rồi rung nhẹ, viền vignette; thanh năng lượng rút dần trong 10 giây. Thả tay khi chưa đầy thì không bắn |
 | ☝ | Vẽ neon theo đầu ngón trỏ: nét dày khi tay chậm, mảnh khi tay nhanh, bỏ nét nhảy khi mất dấu tay |
 | ✌ (mỗi lần giơ) | **Biến hình**, bật hoặc tắt chế độ tóc vàng: chớp sáng, rung khung hình, hạt vàng bung ra. Tóc chuyển dần sang vàng rực trong 0,4 giây nhưng vẫn giữ vân tóc. Quanh mép tóc có hào quang như lửa bốc lên, kèm tia điện và hạt sáng. Khi đang biến hình, quả cầu và tia chưởng cũng chuyển sang màu vàng |
 | 👍 (mỗi lần giơ) | Đổi màu bút |
@@ -181,7 +181,7 @@ Luật yếu nhất ở `no_gesture` (recall 0.313): tay thả lỏng thường 
 - **Tay bị che hoặc ở mép khung:** không tìm thấy tay, tương ứng với 12% box bị bỏ sót trên ảnh tĩnh.
 - **Nhiều người cùng đứng trước camera:** app chỉ theo dõi 2 tay và ghép theo nhãn trái/phải của MediaPipe. Nếu hai người cùng giơ tay, app có thể ghép tay của hai người thành "hai nắm tay".
 - **Tư thế chuyển tiếp** giữa hai cử chỉ không có trong dữ liệu. Bộ ổn định 4/5 frame giảm được nhưng không loại hết.
-- Hướng tia đi theo ngón tay: đẩy hai tay thẳng về phía camera với ngón chỉ lên trời thì tia bắn lên trên.
+- Hướng tia đi theo ngón tay. Khi ngón chĩa lên trời, app đoán người chơi đang đẩy tay về phía camera và cho tia bắn ngang. Màn hình 2D không vẽ được tia lao thẳng vào camera.
 - **Tóc vàng** hỏng khi đội mũ, tóc rất ngắn hoặc ánh sáng yếu, vì Hair Segmenter không thấy tóc. Khi có nhiều người, app chọn mặt lớn nhất.
 
 **Nếu có thêm một tuần:**

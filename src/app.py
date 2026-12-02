@@ -9,8 +9,9 @@ Cử chỉ do MLP tự train phân loại (models/gesture_mlp.joblib), mỗi tay
   🖐 palm    : lốc xoáy năng lượng neo trên lòng bàn tay (một tay)
   ✊ fist    : giữ 1 giây để xoá tranh (một tay)
   👍 like    : đổi màu bút
-  ✊+✊ hai nắm tay sát nhau : tích năng lượng
-  rồi 🖐+🖐 xoè hai tay      : bắn chưởng khi năng lượng >= 60%, hướng theo hướng bàn tay
+  ✊+✊ hai nắm tay sát nhau : tích năng lượng (1.5 s là đầy)
+  đầy rồi THẢ TAY ra         : bắn chưởng dài 10 s (xoè tay, tách tay hay hạ tay đều tính là thả);
+                               tia bám theo tay, ngón chĩa lên trời thì bắn ngang về phía tay
 Phím: q thoát · c xoá tranh · m bật/tắt soi gương · s chụp ảnh vào outputs/
 Tóc vàng dùng MediaPipe Hair Segmenter + Face Detector (pretrained, chỉ để trang trí):
 models/hair_segmenter.tflite, models/face_detector.tflite.
@@ -39,9 +40,11 @@ from features import normalize  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 STABLE_N, STABLE_K = 5, 4      # cử chỉ phải chiếm >= 4/5 frame gần nhất mới được đổi
 CHARGE_SECONDS = 1.5           # giữ hai nắm tay 1.5 s thì đầy năng lượng
-FIRE_MIN_ENERGY = 0.6
-FIRE_WINDOW = 1.2              # sau khi thả nắm tay có 1.2 s để xoè hai tay
+FULL_ENERGY = 0.999           # phải tích đầy mới bắn được
+RELEASE_FRAMES = 4             # tư thế tích phải vỡ 4 frame liền mới tính là thả tay (chống mất dấu 1-2 frame)
+FIRE_SECONDS = 10.0            # chưởng kéo dài 10 s
 BEAM_GROW = 0.35               # thời gian tia vươn hết khung hình
+AIM_UP_CONE = math.radians(40)  # tia chĩa lên trong ±40° quanh phương thẳng đứng → bắn ngang
 CLOSE_HANDS = 0.30             # hai cổ tay cách nhau < 30% chiều rộng khung hình
 CLEAR_HOLD = 1.0
 NAMES = {"one": "VE", "peace": "BIEN HINH", "palm": "XOE", "fist": "NAM", "like": "DOI MAU", "no_gesture": "-"}
@@ -74,7 +77,7 @@ class HandMagic:
         self.angle = fx.AngleSmoother(12)
         self.state = "idle"            # idle | charging | firing
         self.energy = 0.0
-        self.last_charge = -1e9
+        self.release_frames = 0
         self.fire_start = self.fire_end = -1e9
         self.origin, self.beam_angle, self.power = (0, 0), 0.0, 0.0
         self.fist_since = None
@@ -112,6 +115,8 @@ class HandMagic:
         mode = ""
         theme = "gold" if self.golden else "blue"
 
+        center = raw_angle = None
+        close = False
         if two:
             (_, pa, _), (_, pb, _) = states.values()
             wa, wb = np.array(px(pa[0])), np.array(px(pb[0]))
@@ -119,42 +124,61 @@ class HandMagic:
             tips = (np.array(px(pa[12])) + np.array(px(pb[12]))) / 2
             raw_angle = math.atan2(tips[1] - (wa[1] + wb[1]) / 2, tips[0] - (wa[0] + wb[0]) / 2)
             close = np.linalg.norm(wa - wb) / w < CLOSE_HANDS
+        elif len(states) == 1:
+            (_, pa, _), = states.values()
+            center = px(pa[9])
+            raw_angle = math.atan2(px(pa[12])[1] - px(pa[0])[1], px(pa[12])[0] - px(pa[0])[0])
 
-        # ---- máy trạng thái chưởng ----
-        if self.state == "firing" and t >= self.fire_end:
-            self.state, self.energy = "idle", 0.0
-        if self.state != "firing":
-            if both("fist") and close:
-                self.state = "charging"
-                self.energy = min(1.0, self.energy + dt / CHARGE_SECONDS)
-                self.last_charge, self.origin = t, center
-                self.angle.reset()
-            elif both("palm") and self.energy >= FIRE_MIN_ENERGY and t - self.last_charge < FIRE_WINDOW:
-                self.state, self.power = "firing", self.energy
-                self.fire_start, self.fire_end = t, t + 1.0 + 1.2 * self.energy
-                self.origin, self.beam_angle = center, self.angle.update(raw_angle)
-                self.particles.emit(center, 80, fx.WHITE, speed=16)
-            else:
-                if self.state == "charging":
+        def aim(angle, x):
+            """Ngón tay chĩa lên trời (đẩy tay về phía camera) → bắn ngang về phía tay đang đứng."""
+            if abs(angle + math.pi / 2) < AIM_UP_CONE:
+                return 0.0 if x >= w / 2 else math.pi
+            return angle
+
+        # ---- máy trạng thái chưởng: idle → charging → (thả tay khi đầy) → firing 10 s → idle ----
+        if self.state == "firing":
+            if t >= self.fire_end:
+                self.state, self.energy = "idle", 0.0
+        elif both("fist") and close:
+            self.state, self.release_frames = "charging", 0
+            self.energy = min(1.0, self.energy + dt / CHARGE_SECONDS)
+            self.origin = center
+            self.angle.reset()
+        elif self.state == "charging":
+            self.release_frames += 1  # tư thế tích vừa vỡ: chờ vài frame cho chắc là thả tay thật
+            if self.release_frames >= RELEASE_FRAMES:
+                if self.energy >= FULL_ENERGY:
+                    self.state, self.power = "firing", 1.0
+                    self.fire_start, self.fire_end = t, t + FIRE_SECONDS
+                    if center is not None:
+                        self.origin = center
+                        self.beam_angle = self.angle.update(aim(raw_angle, center[0]))
+                    else:  # tay đã ra khỏi khung: bắn ngang từ chỗ quả cầu
+                        self.beam_angle = 0.0 if self.origin[0] >= w / 2 else math.pi
+                    self.particles.emit(self.origin, 120, fx.WHITE, speed=18)
+                else:
                     self.state = "idle"
-                if t - self.last_charge > FIRE_WINDOW:
-                    self.energy = max(0.0, self.energy - dt * 0.6)
+        else:
+            self.energy = max(0.0, self.energy - dt * 0.6)
 
         if self.state == "charging":
             fx.charge_ball(layer, self.origin, 12 + 70 * self.energy, t, seed, theme)
             self.particles.implode(self.origin, 12 + 70 * self.energy, 3, fx.THEMES[theme]["core"])
-            mode = f"TICH NANG LUONG {int(self.energy * 100)}%"
+            mode = "DAY! THA TAY DE BAN!" if self.energy >= FULL_ENERGY else f"TICH NANG LUONG {int(self.energy * 100)}%"
         elif self.state == "firing":
-            if two:  # tia bám theo tay khi hai tay còn trong khung hình
+            if center is not None:  # tia bám theo tay khi tay còn trong khung hình
                 self.origin = tuple(int(v) for v in fx.lerp(np.array(self.origin), np.array(center), 0.3))
-                self.beam_angle = self.angle.update(raw_angle)
+                self.beam_angle = self.angle.update(aim(raw_angle, center[0]))
             progress = min(1.0, (t - self.fire_start) / BEAM_GROW)
-            fade = min(1.0, (self.fire_end - t) * 3)
-            fx.tapered_beam(layer, self.origin, self.beam_angle, progress, self.power * fade, t, seed, theme)
-            mode = "BAN CHUONG!"
-        elif self.energy > 0 and t - self.last_charge < FIRE_WINDOW:
-            fx.charge_ball(layer, self.origin, 12 + 70 * self.energy, t, seed, theme)
-            mode = "XOE HAI TAY DE BAN!" if self.energy >= FIRE_MIN_ENERGY else "CHUA DU NANG LUONG"
+            fade = min(1.0, (self.fire_end - t) * 2)  # tắt dần trong 0.5 s cuối
+            power = (0.9 + 0.1 * math.sin(t * 9)) * fade
+            fx.tapered_beam(layer, self.origin, self.beam_angle, progress, power, t, seed, theme)
+            self.particles.emit(self.origin, 4, fx.THEMES[theme]["core"], speed=10, spread=0.9,
+                                direction=self.beam_angle, gravity=0.0)
+            self.energy = max(0.0, (self.fire_end - t) / FIRE_SECONDS)  # thanh năng lượng rút dần
+            mode = f"BAN CHUONG! {self.fire_end - t:4.1f}s"
+        elif self.energy > 0:
+            fx.charge_ball(layer, self.origin, 12 + 70 * self.energy, t, seed, theme)  # quả cầu tắt dần
 
         # ---- thao tác một tay (khi không tích / bắn chưởng) ----
         drawing = False
@@ -212,9 +236,10 @@ class HandMagic:
             out = fx.flash(out, max(0.0, 1 - since / 0.25) * 0.8)
             out = fx.shake(out, 8)
         if self.state == "firing":
-            out = fx.vignette(out, 0.45)
-            out = fx.flash(out, max(0.0, 1 - (t - self.fire_start) / 0.2) * 0.75)
-            out = fx.shake(out, int(4 + 6 * self.power))
+            since_fire = t - self.fire_start
+            out = fx.vignette(out, 0.4)
+            out = fx.flash(out, max(0.0, 1 - since_fire / 0.25) * 0.8)
+            out = fx.shake(out, 10 if since_fire < 0.6 else 3)  # rung mạnh lúc phát chưởng, sau đó rung nhẹ
         if t - self.last_snap < 0.15:
             out = fx.flash(out, 0.6)
         for hand, (s, pts, conf) in states.items():

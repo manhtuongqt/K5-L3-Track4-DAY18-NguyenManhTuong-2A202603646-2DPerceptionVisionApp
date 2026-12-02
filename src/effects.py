@@ -371,7 +371,7 @@ def energy_bar(frame, level):
 
 def legend(frame):
     lines = ["1 ngon: ve", "2 ngon: bien hinh toc vang", "xoe 1 tay: loc xoay", "nam giu 1s: xoa", "like: doi mau",
-             "2 nam tay sat: tich", "roi xoe 2 tay: BAN"]
+             "2 nam tay sat: tich", "day roi tha tay: BAN 10s"]
     h = frame.shape[0]
     for i, s in enumerate(lines):
         hud_text(frame, s, (20, h - 60 - 22 * (len(lines) - 1 - i)), 0.5, (220, 220, 220), 1)
