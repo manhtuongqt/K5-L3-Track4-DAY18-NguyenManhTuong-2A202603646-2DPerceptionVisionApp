@@ -1,0 +1,125 @@
+Kết quả webcam s3 (test, một lần): 412 tay đã rà nhãn, 1 người, buổi không dùng để train/chọn
+Model app dùng (chọn trên val trước khi đo, docs/webcam-selection.txt): B
+
+== 1. Theo từng tay ==
+A     macro-F1 0.4239  accuracy 0.4733  (CI 95% [0.426, 0.522])
+B     macro-F1 0.7924  accuracy 0.8180  (CI 95% [0.778, 0.852])
+luật  macro-F1 0.7780  accuracy 0.7985  (CI 95% [0.757, 0.834])
+
+-- model A --
+              precision    recall  f1-score   support
+
+        fist     0.5116    0.3056    0.3826        72
+        palm     0.7945    0.8169    0.8056        71
+         one     0.7021    0.4783    0.5690        69
+       peace     0.0000    0.0000    0.0000        67
+        like     0.4351    0.9306    0.5929        72
+  no_gesture     0.1596    0.2459    0.1935        61
+
+    accuracy                         0.4733       412
+   macro avg     0.4338    0.4629    0.4239       412
+weighted avg     0.4436    0.4733    0.4332       412
+
+
+-- model B --
+              precision    recall  f1-score   support
+
+        fist     0.8462    0.9167    0.8800        72
+        palm     0.8286    0.8169    0.8227        71
+         one     0.9275    0.9275    0.9275        69
+       peace     0.9296    0.9851    0.9565        67
+        like     0.7614    0.9306    0.8375        72
+  no_gesture     0.4444    0.2623    0.3299        61
+
+    accuracy                         0.8180       412
+   macro avg     0.7896    0.8065    0.7924       412
+weighted avg     0.7960    0.8180    0.8017       412
+
+== 2. Mức app: mọi frame s3 qua bộ ổn định 4/5 frame ==
+đúng = trạng thái ổn định khớp lời nhắc (đoạn hai tay: cả hai tay); bỏ 0.5 s đầu mỗi đoạn
+độ trễ = từ lúc lời nhắc hiện (đầu 1.5 s chuyển tư thế) đến frame đúng đầu tiên, GỒM cả phản xạ người
+A: khung đúng 863/1895 = 0.4554 · đoạn cử chỉ 0.5269 · kích hoạt nhầm trong no_gesture 285/316 khung (6 lần bật) · tích chưởng nhầm 0 khung · độ trễ trung vị 0.95 s (đoạn không bao giờ đúng: 3)
+B: khung đúng 1472/1895 = 0.7768 · đoạn cử chỉ 0.9037 · kích hoạt nhầm trong no_gesture 271/316 khung (8 lần bật) · tích chưởng nhầm 0 khung · độ trễ trung vị 0.85 s (đoạn không bao giờ đúng: 0)
+
+A theo lớp (khung đúng): fist 0.297 · palm 0.820 · one 0.601 · peace 0.000 · like 0.917 · no_gesture 0.098
+B theo lớp (khung đúng): fist 0.899 · palm 0.823 · one 0.908 · peace 0.956 · like 0.933 · no_gesture 0.142
+
+== 3. Model B trên HaGRID test (một lần; A: macro-F1 0.9963, docs/test-metrics.txt) ==
+B macro-F1 0.9901  accuracy 0.9899  (795 tay)
+
+Lỗi theo từng tay của model B: 75
+  s3_f00431L_one_as_peace.jpg
+  s3_f00539L_one_as_like.jpg
+  s3_f00539R_one_as_no_gesture.jpg
+  s3_f00545L_one_as_no_gesture.jpg
+  s3_f00545R_one_as_no_gesture.jpg
+  s3_f00671R_fist_as_like.jpg
+  s3_f01044R_fist_as_like.jpg
+  s3_f01056R_fist_as_no_gesture.jpg
+  s3_f01068R_fist_as_like.jpg
+  s3_f01074R_fist_as_like.jpg
+  s3_f01080L_fist_as_like.jpg
+  s3_f01213R_no_gesture_as_like.jpg
+  s3_f01219R_no_gesture_as_palm.jpg
+  s3_f01225R_no_gesture_as_palm.jpg
+  s3_f01231R_no_gesture_as_palm.jpg
+  s3_f01249R_no_gesture_as_fist.jpg
+  s3_f01339L_no_gesture_as_palm.jpg
+  s3_f01345L_no_gesture_as_palm.jpg
+  s3_f01351L_no_gesture_as_like.jpg
+  s3_f01357L_no_gesture_as_fist.jpg
+  s3_f01363L_no_gesture_as_like.jpg
+  s3_f01369L_no_gesture_as_fist.jpg
+  s3_f01375L_no_gesture_as_palm.jpg
+  s3_f01387L_no_gesture_as_like.jpg
+  s3_f01393L_no_gesture_as_one.jpg
+  s3_f01399L_no_gesture_as_fist.jpg
+  s3_f01405L_no_gesture_as_like.jpg
+  s3_f01411L_no_gesture_as_palm.jpg
+  s3_f01429L_no_gesture_as_peace.jpg
+  s3_f01495L_no_gesture_as_fist.jpg
+  s3_f01501R_no_gesture_as_palm.jpg
+  s3_f01507L_no_gesture_as_one.jpg
+  s3_f01507R_no_gesture_as_palm.jpg
+  s3_f01513L_no_gesture_as_like.jpg
+  s3_f01519L_no_gesture_as_like.jpg
+  s3_f01525L_no_gesture_as_palm.jpg
+  s3_f01525R_no_gesture_as_palm.jpg
+  s3_f01531L_no_gesture_as_peace.jpg
+  s3_f01531R_no_gesture_as_palm.jpg
+  s3_f01537L_no_gesture_as_one.jpg
+  s3_f01543L_no_gesture_as_fist.jpg
+  s3_f01543R_no_gesture_as_like.jpg
+  s3_f01549L_no_gesture_as_like.jpg
+  s3_f01549R_no_gesture_as_fist.jpg
+  s3_f01555R_no_gesture_as_fist.jpg
+  s3_f01561L_no_gesture_as_fist.jpg
+  s3_f01567R_no_gesture_as_fist.jpg
+  s3_f01573L_no_gesture_as_like.jpg
+  s3_f01573R_no_gesture_as_fist.jpg
+  s3_f01579L_no_gesture_as_like.jpg
+  s3_f01585L_no_gesture_as_like.jpg
+  s3_f01585R_no_gesture_as_one.jpg
+  s3_f01591L_no_gesture_as_one.jpg
+  s3_f01591R_no_gesture_as_fist.jpg
+  s3_f01597L_no_gesture_as_like.jpg
+  s3_f01597R_no_gesture_as_like.jpg
+  s3_f01748R_peace_as_like.jpg
+  s3_f02229R_like_as_no_gesture.jpg
+  s3_f02494R_like_as_no_gesture.jpg
+  s3_f02500R_like_as_no_gesture.jpg
+  s3_f02506L_like_as_no_gesture.jpg
+  s3_f02506R_like_as_no_gesture.jpg
+  s3_f02704R_palm_as_no_gesture.jpg
+  s3_f02710R_palm_as_no_gesture.jpg
+  s3_f02752R_palm_as_peace.jpg
+  s3_f02854L_palm_as_no_gesture.jpg
+  s3_f02860L_palm_as_no_gesture.jpg
+  s3_f03017L_palm_as_no_gesture.jpg
+  s3_f03017R_palm_as_peace.jpg
+  s3_f03023L_palm_as_no_gesture.jpg
+  s3_f03023R_palm_as_no_gesture.jpg
+  s3_f03047L_palm_as_no_gesture.jpg
+  s3_f03047R_palm_as_no_gesture.jpg
+  s3_f03053R_palm_as_no_gesture.jpg
+  s3_f03083L_palm_as_no_gesture.jpg

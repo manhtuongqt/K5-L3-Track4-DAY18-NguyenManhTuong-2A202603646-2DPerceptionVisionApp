@@ -175,13 +175,13 @@ def main() -> None:
     fig.savefig(DOCS / "webcam-confusion.png", dpi=120)
 
     err_dir = DOCS / "errors-webcam"
-    err_dir.mkdir(exist_ok=True)
-    for f in err_dir.glob("*.jpg"):
-        f.unlink()
     wrong = te[pick != y].assign(pred=pick[pick != y])
-    video = ROOT / "data" / "webcam" / "s3.mp4"
+    video = ROOT / "data" / "webcam" / "s3.mp4"  # video gốc không nằm trong Git: không có thì giữ ảnh lỗi đã commit
     lines += ["", f"Lỗi theo từng tay của model {app_pick}: {len(wrong)}"]
     if video.exists() and len(wrong):
+        err_dir.mkdir(exist_ok=True)
+        for f in err_dir.glob("*.jpg"):
+            f.unlink()
         cap = cv2.VideoCapture(str(video))
         want = {int(r.frame): [] for r in wrong.itertuples()}
         for r in wrong.itertuples():

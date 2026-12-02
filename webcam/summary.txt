@@ -1,0 +1,20 @@
+Dữ liệu webcam tự làm: 1 người (tác giả), 3 buổi = 3 nguồn; nhãn theo lời nhắc, đã rà từng crop
+
+s1 (train): 3089 frame, 103.0 s (30.0 FPS); bỏ khi lấy mẫu: {'hai_tay_trong_doan_mot_tay': 61, 'khong_thay_tay': 7}
+s2 (val): 3092 frame, 103.0 s (30.0 FPS); bỏ khi lấy mẫu: {'hai_tay_trong_doan_mot_tay': 27, 'khong_thay_tay': 0}
+s3 (test): 3089 frame, 103.0 s (30.0 FPS); bỏ khi lấy mẫu: {'hai_tay_trong_doan_mot_tay': 4, 'khong_thay_tay': 0}
+
+Tay có nhãn: 1177 · bị loại khi rà: 128 · giữ: 1049
+
+label    fist  palm  one  peace  like  no_gesture
+session                                          
+s1         55    35   46     34    70           4
+s2         72    62   56     72    71          60
+s3         72    71   69     67    72          61
+
+Lý do loại:
+reason
+khong_thay_ro_tu_the                 12
+tha_long_nhung_nam_chat_nhu_fist      2
+tu_the_lop_khac_luc_chuyen           40
+xoe_tay_nhu_palm_thay_vi_tha_long    74

@@ -121,7 +121,7 @@
 <!-- 3. Dữ liệu -->
 <section class="slide">
   <div class="kicker">2 · Dữ liệu</div>
-  <h2>HaGRID: tải về, không tự chụp</h2>
+  <h2>Phần A · HaGRID: tải về rồi tuyển chọn</h2>
   <div class="grid2" style="grid-template-columns: 0.9fr 1.1fr;">
     <div>
       <ul>
@@ -141,6 +141,32 @@
         <tr><td>test</td><td>376</td><td>751</td><td>795</td></tr>
       </table>
       <p class="cap" style="margin-top:14px;">Số người trùng giữa train/val, train/test, val/test = <b class="green">0 / 0 / 0</b></p>
+    </div>
+  </div>
+</section>
+
+<!-- 3b. Dữ liệu tự quay -->
+<section class="slide">
+  <div class="kicker">2 · Dữ liệu tự làm</div>
+  <h2>Phần B · Webcam tự quay, tự gán nhãn, tự rà</h2>
+  <div class="grid2" style="grid-template-columns: 1fr 1fr;">
+    <div>
+      <ul>
+        <li style="font-size:23px;">Tool quay có <b>lời nhắc trên màn hình</b>: 6 lớp × (tay phải, tay trái, hai tay) × 4 s, nhãn sinh theo lời nhắc</li>
+        <li style="font-size:23px;"><b>3 buổi = 3 nguồn</b>: s1 train · s2 val · s3 test (đứng xa hơn)</li>
+        <li style="font-size:23px;">Giao thức được <b>commit trước khi quay</b></li>
+        <li style="font-size:23px;">Rà <b>từng crop của 1.177 tay</b> và loại 128 tay, có ghi lý do (74 tay do tôi xoè tay khi được nhắc "thả lỏng")</li>
+        <li class="muted" style="font-size:21px;">Chỉ commit landmark và crop tay đã làm mờ; video gốc giữ trên máy</li>
+      </ul>
+    </div>
+    <div>
+      <table>
+        <tr><th>Buổi</th><th>Tay</th><th>fist</th><th>palm</th><th>one</th><th>peace</th><th>like</th><th>no_g</th></tr>
+        <tr><td>s1 train</td><td>244</td><td>55</td><td>35</td><td>46</td><td>34</td><td>70</td><td class="red">4</td></tr>
+        <tr><td>s2 val</td><td>393</td><td>72</td><td>62</td><td>56</td><td>72</td><td>71</td><td>60</td></tr>
+        <tr><td>s3 test</td><td>412</td><td>72</td><td>71</td><td>69</td><td>67</td><td>72</td><td>61</td></tr>
+      </table>
+      <div class="imgbox" style="margin-top:14px; height:250px;"><img class="fit" src="../webcam/review/s3_peace.jpg" alt="Bảng rà nhãn s3 peace"></div>
     </div>
   </div>
 </section>
@@ -167,10 +193,10 @@
   </div>
 </section>
 
-<!-- 5. Kết quả -->
+<!-- 5. Kết quả HaGRID -->
 <section class="slide">
   <div class="kicker">4 · Đo trung thực</div>
-  <h2>Kết quả test: chỉ đo một lần</h2>
+  <h2>HaGRID test (model A): chỉ đo một lần</h2>
   <div class="grid2" style="grid-template-columns: 1.15fr 0.85fr;">
     <div>
       <div class="grid2" style="gap:18px; flex:none;">
@@ -205,6 +231,29 @@
       <div class="why">Chữ V khép sát. Bộ ổn định 4/5 frame trong app có thể sửa được lỗi kiểu này.</div></div>
   </div>
   <p style="margin-top:26px;">Bài học: <b>MLP chỉ tốt bằng landmark nó nhận được.</b> Nút thắt là bước tìm tay (88% số tay được tìm thấy).</p>
+</section>
+
+<!-- 6b. Webcam s3 -->
+<section class="slide">
+  <div class="kicker">4 · Đo trên video thật</div>
+  <h2>0.996 trên ảnh tĩnh, nhưng chỉ <span class="red">0.42</span> trên webcam</h2>
+  <div class="grid2" style="grid-template-columns: 1.2fr 0.8fr;">
+    <div>
+      <table>
+        <tr><th>Model (chốt trên val)</th><th>HaGRID test</th><th>Webcam s3</th><th>Mức app</th></tr>
+        <tr><td>A: chỉ HaGRID</td><td>0.996</td><td class="red">0.424</td><td>0.455</td></tr>
+        <tr><td>Luật đếm ngón</td><td>0.836</td><td>0.778</td><td>—</td></tr>
+        <tr class="hl"><td>B: + 244 tay webcam s1 (app dùng)</td><td>0.990</td><td>0.792</td><td>0.777</td></tr>
+      </table>
+      <ul style="margin-top:14px;">
+        <li style="font-size:22px;">Cử chỉ thật được nhận đúng <b class="green">0.90</b> số khung; tích chưởng nhầm <b class="green">0 khung</b></li>
+        <li style="font-size:22px;"><b class="red">Tay thả lỏng</b> bị nhận thành cử chỉ ở 86% số khung: s1 chỉ có 4 mẫu</li>
+        <li style="font-size:22px;">Các lỗi khác: palm nghiêng cạnh, ngón trỏ chĩa vào camera, like xoay ngang</li>
+      </ul>
+      <p class="cap">s3 chỉ có 1 người, đo một lần (CI 95% accuracy của B: [0.778, 0.852])</p>
+    </div>
+    <div class="imgbox"><img class="fit" src="webcam-confusion.png" alt="Ma trận nhầm lẫn B trên s3"></div>
+  </div>
 </section>
 
 <!-- 7. App + demo -->
@@ -287,13 +336,14 @@
         <li><b>Ngược sáng, tay mờ hoặc nhỏ</b>: landmark sai thì MLP sai theo, với confidence cao</li>
         <li><b>Nhiều người</b> trong khung: có thể ghép tay của hai người thành "hai nắm tay"</li>
         <li><b>Tư thế chuyển tiếp</b> giữa hai cử chỉ không có trong dữ liệu ảnh tĩnh</li>
-        <li>Mới đo trên ảnh tĩnh, <b>chưa có tập test trên video</b> webcam</li>
+        <li><b>Tay thả lỏng giơ trước camera</b>: 86% số khung bị nhận thành cử chỉ</li>
+        <li>Dữ liệu webcam <b>chỉ có một người</b></li>
       </ul>
     </div>
     <div class="card" style="align-self:start;">
       <h3>Nếu có thêm một tuần</h3>
       <ul>
-        <li style="font-size:23px;">Quay video webcam của vài người, gán nhãn theo đoạn, đo cả độ trễ đổi cử chỉ</li>
+        <li style="font-size:23px;">Dùng tool quay sẵn có để quay 5–10 người, tập trung vào lớp "thả lỏng"</li>
         <li style="font-size:23px;">Thêm dữ liệu ngược sáng; thử CNN nhỏ trên crop tay</li>
         <li style="font-size:23px;">Thêm lớp riêng cho tư thế chưởng hai tay</li>
         <li style="font-size:23px;">Đưa lên web (MediaPipe JS cộng ONNX) để chạy trên điện thoại</li>
@@ -306,11 +356,11 @@
 <section class="slide">
   <div style="flex:1; display:flex; flex-direction:column; justify-content:center; align-items:flex-start;">
     <div class="kicker">Tóm lại</div>
-    <h1 style="font-size:52px;">Dữ liệu công khai, chia theo người,<br>chọn trên val, đo test <span class="gold">một lần</span></h1>
+    <h1 style="font-size:42px;">Chia theo nguồn, chọn trên val, đo test <span class="gold">một lần</span><br>và đo cả trên <span class="cyan">video thật</span></h1>
     <div class="grid3" style="margin-top:40px; width:100%;">
-      <div class="card"><div class="big gold" style="font-size:52px;">0.996</div><div class="cap">macro-F1 test, người mới</div></div>
-      <div class="card"><div class="big cyan" style="font-size:52px;">0.877</div><div class="cap">đầu-cuối, tính cả tay bị bỏ sót</div></div>
-      <div class="card"><div class="big green" style="font-size:52px;">27–30</div><div class="cap">FPS trên laptop chỉ có CPU</div></div>
+      <div class="card"><div class="big gold" style="font-size:44px;">0.990</div><div class="cap">macro-F1 HaGRID test, người mới (model B)</div></div>
+      <div class="card"><div class="big cyan" style="font-size:44px; white-space:nowrap;">0.42 → 0.79</div><div class="cap">macro-F1 webcam s3 khi thêm dữ liệu tự quay</div></div>
+      <div class="card"><div class="big green" style="font-size:44px;">27–30</div><div class="cap">FPS trên laptop chỉ có CPU</div></div>
     </div>
     <p class="muted" style="margin-top:36px; font-size:28px;">Cảm ơn thầy cô và các bạn. Mời đặt câu hỏi.</p>
   </div>

@@ -1,0 +1,5 @@
+So A (chỉ HaGRID) với B (HaGRID + webcam s1) trên val, mỗi model dùng ngưỡng của mình (A 0.5, B 0.5)
+       val gộp  HaGRID val  webcam s2
+A       0.8634      0.9828     0.5979
+B       0.9499      0.9815     0.8672
+Luật chốt trước (docs/webcam-protocol.md): chọn B nếu val gộp của B >= A -> app dùng B

@@ -18,25 +18,36 @@
 
 **Yêu cầu phụ:** app chạy mượt (≥ 15 FPS) trên laptop chỉ có CPU.
 
+**Kết quả so với mục tiêu** (chi tiết ở mục 4):
+
+| Mục tiêu | Kết quả | Đạt? |
+|---|---|---|
+| macro-F1 ≥ 0.90 trên người chưa gặp, ảnh HaGRID | 0.990 với model app dùng (B) | Đạt |
+| macro-F1 ≥ 0.90 trên **video webcam thật** (buổi s3, chưa dùng khi train) | 0.792 theo từng tay. Ở mức app, cử chỉ thật được nhận đúng 0.904 số khung, nhưng tay thả lỏng bị nhận nhầm thành cử chỉ ở 86% số khung | **Chưa đạt** |
+| ≥ 15 FPS trên CPU | 27–30 FPS | Đạt |
+
 ## 2. Dữ liệu (data card)
 
-**Nguồn: tải về, không tự chụp.**
+Dữ liệu gồm hai phần:
+- **Phần A, tải về rồi tuyển chọn:** ảnh HaGRID.
+- **Phần B, tự quay và tự gán nhãn:** webcam, 3 buổi.
+
+### Phần A: HaGRID (tải về, tôi tuyển chọn và chuẩn bị)
+
 - Bộ dữ liệu: [HaGRID](https://github.com/hukenovs/hagrid) (HAnd Gesture Recognition Image Dataset, Kapitanov và cộng sự), bản thu nhỏ 384p [cj-mills/hagrid-sample-30k-384p](https://huggingface.co/datasets/cj-mills/hagrid-sample-30k-384p), ghim revision `40b00da`.
 - **License: CC BY-SA 4.0.**
 - Ảnh do người tham gia HaGRID tự chụp và đồng ý cho dùng. Box tay và nhãn cử chỉ do nhóm tác giả HaGRID gán.
 - Repo **không chứa ảnh gốc** (`data/` nằm trong .gitignore) vì ảnh có khuôn mặt. Chạy `src/download_data.py` để tải lại đúng tập ảnh này.
 
-**Phần tôi tự làm (tuyển chọn và chuẩn bị, không gán nhãn mới):**
-1. Chọn 5 cử chỉ ứng với 5 hành động của app (`fist`, `palm`, `one`, `peace`, `like`), cộng lớp `no_gesture`. Trong HaGRID, đây là bàn tay thứ hai thả lỏng trong ảnh, rất hợp làm lớp "không làm gì".
+**Phần tôi làm trên HaGRID (tuyển chọn và chuẩn bị, không gán nhãn mới):**
+1. Chọn 5 cử chỉ ứng với 5 hành động của app (`fist`, `palm`, `one`, `peace`, `like`), cộng lớp `no_gesture`. Trong HaGRID, đây là bàn tay thứ hai thả lỏng trong ảnh.
 2. Viết [`src/download_data.py`](src/download_data.py) để chỉ lấy đúng phần cần: dùng HTTP Range, **1.000 ảnh đầu mỗi lớp theo thứ tự trong zip**. Tên ảnh là UUID, nên thứ tự này không theo người.
 3. Viết [`src/prepare_data.py`](src/prepare_data.py): chạy MediaPipe HandLandmarker để lấy 21 landmark mỗi tay, rồi **ghép với box HaGRID theo IoU ≥ 0.3**. Nhãn của tay là nhãn của box. Tay không ghép được thì bỏ và được đếm lại.
-4. **Rà nhãn test:** sinh bảng ảnh cho từng lớp ([`docs/test-review/`](docs/test-review/), mỗi ô một bàn tay test, phần ngoài tay đã làm mờ) và xem hết **795 tay test**. Không thấy nhãn HaGRID nào sai. Có vài tay bị MediaPipe đặt landmark lệch, ví dụ ô peace #674.
+4. **Rà nhãn test:** sinh bảng ảnh cho từng lớp ([`docs/test-review/`](docs/test-review/)) và xem hết **795 tay test**. Không thấy nhãn HaGRID nào sai. Có vài tay bị MediaPipe đặt landmark lệch, ví dụ ô peace #674.
 
-**Số lượng** (theo [`docs/data-summary.txt`](docs/data-summary.txt)):
-- 5.000 ảnh của 2.538 người, 6.159 box tay có nhãn.
-- MediaPipe ghép được **5.375 tay (87,3%)**, bỏ sót 784 box. Lớp `no_gesture` bị bỏ sót nhiều nhất (26,7%), vì tay thả lỏng thường nhỏ, bị che hoặc nằm ở mép ảnh.
+**Số lượng** (theo [`docs/data-summary.txt`](docs/data-summary.txt)): 5.000 ảnh của 2.538 người, 6.159 box tay có nhãn. MediaPipe ghép được **5.375 tay (87,3%)**. Lớp `no_gesture` bị bỏ sót nhiều nhất (26,7%), vì tay thả lỏng thường nhỏ, bị che hoặc nằm ở mép ảnh.
 
-**Chia theo người (`user_id`)**, trước mọi bước học. Người được xáo với seed 18 rồi cắt 70/15/15 theo số ảnh. Một người chỉ nằm trong một split. Danh sách đầy đủ ở [`docs/split.csv`](docs/split.csv).
+**Chia theo người (`user_id`)**, trước mọi bước học. Người được xáo với seed 18 rồi cắt 70/15/15 theo số ảnh. Một người chỉ nằm trong một split ([`docs/split.csv`](docs/split.csv)). Số người trùng giữa các cặp train/val, train/test, val/test đều bằng **0**.
 
 | Split | Người | Ảnh | Tay | fist | palm | one | peace | like | no_gesture |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -44,12 +55,41 @@
 | val | 352 | 749 | 792 | 128 | 145 | 122 | 127 | 137 | 133 |
 | test | 376 | 751 | 795 | 132 | 131 | 142 | 142 | 133 | 115 |
 
-Script tự kiểm số người trùng giữa train∩val, train∩test và val∩test: kết quả là **0, 0, 0**. Không có augmentation nên không có nguy cơ rò rỉ qua ảnh biến đổi.
+### Phần B: video webcam tự quay và tự gán nhãn
 
-**Riêng tư:**
-- Không đưa ảnh gốc lên repo.
-- Ảnh lỗi và bảng rà nhãn chỉ là crop quanh bàn tay, phần ngoài tay bị làm mờ mạnh để che mặt.
-- Demo dùng tay của chính tôi.
+Tôi làm phần này vì HaGRID là **ảnh tĩnh, tạo dáng rõ ràng**, còn app nhận **video webcam** có chuyển động, góc nghiêng và tư thế chuyển tiếp. Giao thức thu thập, chia split và so sánh được **commit trước khi quay**: [`docs/webcam-protocol.md`](docs/webcam-protocol.md), commit `d953c4f`.
+
+- **Thu thập:** công cụ [`src/record_session.py`](src/record_session.py) hiện lời nhắc trên màn hình cho từng bước: 6 lớp × (tay phải, tay trái, hai tay) × 4 s, giữa các bước có 1.5 s chuyển tư thế không gán nhãn. Thứ tự lớp được xáo theo buổi. Người quay là chính tôi; chỉ có tay và mặt của tôi trong khung hình.
+- **Ba buổi là ba nguồn**, mỗi buổi khoảng 103 s, 30 FPS, 640×480, quay ngày 02/12/2026:
+  - s1 (train): ngồi bàn;
+  - s2 (val): cùng phòng, khung hình và tư thế ngồi hơi khác s1;
+  - s3 (test): đứng xa hơn khoảng 1–1.5 m.
+- **Gán nhãn:** nhãn nháp lấy theo lời nhắc. Bỏ 0.5 s đầu mỗi đoạn để trừ thời gian phản ứng. Lấy mẫu 5 khung/giây vì các khung liền nhau gần như giống hệt. Đoạn một tay chỉ giữ khung có đúng 1 tay được tìm thấy ([`src/prepare_webcam.py`](src/prepare_webcam.py)).
+- **Soát nhãn:** tôi xem **từng crop trong cả 1.177 tay** trên bảng rà ([`webcam/review/`](webcam/review/), viền đỏ là crop bị loại). Các crop còn nghi ngờ được phóng to để xem lại.
+  - **Quy tắc:** chỉ loại khi tư thế rõ ràng thuộc lớp khác hoặc không nhìn ra tư thế. Không dùng dự đoán của model để quyết định giữ hay loại.
+  - Like xoay ngang và palm nghiêng cạnh vẫn được giữ, vì người dùng thật cũng làm như vậy.
+  - **Kết quả:** loại **128 tay** ([`webcam/rejects.csv`](webcam/rejects.csv), có lý do từng tay):
+    - 74 tay: được nhắc "thả lỏng" nhưng tôi lại **xoè tay như palm**, gần hết ở s1;
+    - 40 tay: tư thế của lớp khác lúc vào muộn hoặc rời sớm;
+    - 12 tay: không nhìn rõ;
+    - 2 tay: "thả lỏng" nhưng nắm chặt như fist.
+- **Số lượng sau khi rà** ([`webcam/summary.txt`](webcam/summary.txt)): còn 1.049 tay.
+
+| Buổi (split) | Tay | fist | palm | one | peace | like | no_gesture |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| s1 (train) | 244 | 55 | 35 | 46 | 34 | 70 | **4** |
+| s2 (val) | 393 | 72 | 62 | 56 | 72 | 71 | 60 |
+| s3 (test) | 412 | 72 | 71 | 69 | 67 | 72 | 61 |
+
+- **Lưu trong repo:**
+  - landmark của mọi khung (`webcam/frames_s*.csv.gz`), thời điểm của từng khung và các đoạn có nhãn;
+  - nhãn đã rà (`webcam/hands.csv`, cột `rejected`);
+  - bảng rà đã làm mờ phần ngoài bàn tay.
+
+  Video gốc không được commit (`data/webcam/`). Mọi số liệu ở mục 4 chạy lại được từ các file trong repo.
+- **License và riêng tư:** dữ liệu tự quay, tác giả đồng ý dùng cho bài lab. Không có người khác trong khung hình.
+
+**Riêng tư chung:** không đưa ảnh gốc lên repo; ảnh lỗi và bảng rà chỉ là crop quanh bàn tay, phần ngoài tay bị làm mờ mạnh. Demo chỉ có tôi.
 
 ## 3. Model và train
 
@@ -82,9 +122,37 @@ Script tự kiểm số người trùng giữa train∩val, train∩test và val
 
 Model đã chọn được **commit trước khi đo test** (commit `f7f8bf8`).
 
+**Model B: thêm dữ liệu webcam tự quay.** Chạy `python src/train.py --with-webcam`.
+- Cùng quy trình, cùng 4 cấu hình, train trên **HaGRID train + webcam s1**.
+- Chọn cấu hình, epoch và ngưỡng trên **HaGRID val + webcam s2**.
+- Kết quả chọn: vẫn là 256-128, alpha 1e-3, nhưng ở **epoch 37**, ngưỡng 0.5, val gộp 0.9499. Ba cấu hình còn lại đạt 0.9416, 0.9439 và 0.9406.
+- Log: [`docs/train-log-b.csv`](docs/train-log-b.csv); model: [`models/gesture_mlp_b.joblib`](models/gesture_mlp_b.joblib) và [`models/config_b.json`](models/config_b.json).
+- **Chọn model cho app** bằng luật chốt trước trong giao thức: so A với B **trên cùng val**, trước khi chạm vào s3 ([`docs/webcam-selection.txt`](docs/webcam-selection.txt)).
+
+| Val macro-F1 | Val gộp | HaGRID val | webcam s2 |
+|---|---:|---:|---:|
+| A (chỉ HaGRID) | 0.8634 | 0.9828 | **0.5979** |
+| B (HaGRID + webcam s1) | **0.9499** | 0.9815 | **0.8672** |
+
+Val gộp của B lớn hơn A, nên **app dùng model B**. Mới ở bước val đã thấy model A, tuy đạt 0.98 trên HaGRID, chỉ được 0.60 trên webcam của chính tôi.
+
+Chạy lại `train.py` (cả hai chế độ) ra model giống hệt md5. Chế độ mặc định vẫn ra đúng model A cũ.
+
 ## 4. Đo trung thực
 
 Kết quả test: Macro-F1 = 0.9963
+
+Dòng trên là model A trên HaGRID test. Bảng dưới tổng hợp mọi phép đo trên test. Mỗi ô được đo **một lần**, sau khi đã chốt model trên val:
+
+| Model (chốt trên val) | HaGRID test, 795 tay của 359 người | **Webcam s3**, 412 tay, theo từng tay | Webcam s3, mức app (khung đúng) |
+|---|---:|---:|---:|
+| A: chỉ HaGRID | 0.9963 | 0.4239 | 0.455 |
+| **B: HaGRID + webcam s1 (app dùng)** | 0.9901 | **0.7924** | **0.777** |
+| Luật đếm ngón (mục 6) | 0.8358 | 0.7780 | — |
+
+### 4a. HaGRID test (model A, đo trước khi có dữ liệu webcam)
+
+Phần dưới giữ nguyên báo cáo test của model A trên HaGRID.
 
 - **Accuracy = 0.9962** trên **795 bàn tay** test, thuộc 690 ảnh của 359 người không có trong train/val. Ngưỡng 0.5 chọn trên val.
 - Khoảng tin cậy 95% (Wilson) của accuracy: [0.989, 0.999].
@@ -112,17 +180,76 @@ Kết quả test: Macro-F1 = 0.9963
 
 **Bài học:** cả 3 lỗi đều do landmark của tầng pretrained sai. MLP chỉ tốt bằng landmark nó nhận được.
 
+### 4b. Webcam s3: video thật, buổi không dùng để train hay chọn
+
+Script [`src/eval_webcam.py`](src/eval_webcam.py) từ chối chạy lại nếu đã có kết quả. Log: [`docs/webcam-test.txt`](docs/webcam-test.txt), [`docs/webcam-test-predictions.csv`](docs/webcam-test-predictions.csv). Chạy lại với `--force` ra file giống hệt.
+
+**Theo từng tay** (412 tay đã rà nhãn):
+
+| | macro-F1 | accuracy (CI 95% Wilson) |
+|---|---:|---:|
+| A | 0.4239 | 0.473 [0.426, 0.522] |
+| **B** | **0.7924** | **0.818 [0.778, 0.852]** |
+| Luật đếm ngón | 0.7780 | 0.799 [0.757, 0.834] |
+
+- **A sụp đổ trên webcam** dù đạt 0.996 trên HaGRID: 56 trên 67 tay peace bị đoán là no_gesture, và 47 trên 72 tay fist bị đoán là like.
+- Luật đếm ngón, vốn kém hơn hẳn trên HaGRID, lại **vượt A** ở đây. Lý do: luật không học phân bố của HaGRID nên không bị lệch miền. Đây là bằng chứng rõ rằng **số đo trên ảnh tĩnh không nói lên chất lượng trên video thật**.
+- B, với chỉ 244 tay webcam thêm vào, tăng macro-F1 từ 0.42 lên 0.79 và chỉ giảm 0.006 trên HaGRID test.
+
+![Ma trận nhầm lẫn của model B trên webcam s3](docs/webcam-confusion.png)
+
+**Mức app:** mọi khung của s3 (3.089 khung) được chạy qua **đúng bộ ổn định 4/5 khung của app**. Một khung "đúng" khi trạng thái ổn định khớp lời nhắc; ở đoạn hai tay, cả hai tay phải khớp.
+
+| | Khung đúng | Đoạn có cử chỉ | Tay thả lỏng bị kích hoạt nhầm | Tích chưởng nhầm | Độ trễ trung vị* |
+|---|---:|---:|---:|---:|---:|
+| A | 0.455 | 0.527 | 285/316 khung (6 lần bật) | 0 khung | 0.95 s |
+| **B** | **0.777** | **0.904** | **271/316 khung (8 lần bật)** | **0 khung** | 0.85 s |
+
+\*Độ trễ tính từ lúc lời nhắc hiện đến khung đúng đầu tiên, **gồm cả thời gian phản xạ của người**.
+
+- **Cử chỉ thật được nhận tốt:** fist 0.90, one 0.91, peace 0.96, like 0.93, palm 0.82 số khung.
+- **Hành động nguy hiểm nhất** (tích chưởng bằng hai nắm tay) **không bị kích hoạt nhầm khung nào**.
+- **Điểm yếu lớn nhất là tay thả lỏng giơ trước camera:** 86% số khung bị nhận thành một cử chỉ. Trong app, việc này có thể kích hoạt vẽ, lốc xoáy hay đổi màu ngoài ý muốn.
+
+**Phân tích lỗi của B** (75 lỗi theo từng tay; crop trong [`docs/errors-webcam/`](docs/errors-webcam/)). Lỗi theo cặp nhãn → dự đoán:
+
+| Nhóm | Số tay |
+|---|---:|
+| no_gesture → like / fist / palm / one / peace | 14 / 12 / 12 / 5 / 2 |
+| palm → no_gesture / peace | 11 / 2 |
+| fist → like / no_gesture | 5 / 1 |
+| like → no_gesture | 5 |
+| one → no_gesture / like / peace | 3 / 1 / 1 |
+| peace → like | 1 |
+
+| Ảnh | Nhãn → dự đoán | Vì sao sai |
+|---|---|---|
+| ![](docs/errors-webcam/s3_f01231R_no_gesture_as_palm.jpg) | no_gesture → palm | Tay thả lỏng với các ngón **duỗi nửa chừng**. Trong s3, định nghĩa "thả lỏng" chồng lên palm và fist. Nguyên nhân gốc là **dữ liệu**: s1 chỉ còn 4 tay no_gesture sau khi rà, vì lúc quay tôi xoè tay thay vì thả lỏng. Còn no_gesture của HaGRID là tay **hạ thấp, ở xa**, không phải tay giơ trước camera. Model chưa từng thấy kiểu này. |
+| ![](docs/errors-webcam/s3_f01573R_no_gesture_as_fist.jpg) | no_gesture → fist | Tay co lỏng, các đầu ngón chạm lòng bàn tay. Về hình học, landmark gần như một nắm tay. Đây là lỗi **khó về bản chất**: cần ngữ cảnh thời gian (tay đang đứng yên hay đang ra hiệu) chứ không chỉ một khung. |
+| ![](docs/errors-webcam/s3_f02704R_palm_as_no_gesture.jpg) | palm → no_gesture | Bàn tay **nghiêng cạnh** về camera. Trên ảnh 2D, 4 ngón chồng thành một đường nên vector landmark không còn giống palm. 11 lỗi palm → no_gesture phần lớn là kiểu này hoặc mu bàn tay bị mờ do chuyển động. |
+| ![](docs/errors-webcam/s3_f01044R_fist_as_like.jpg) | fist → like | Nắm tay **quay mặt về camera**, ngón cái vắt ngang phía trước. Điểm đầu ngón cái nhô ra khỏi khối nắm nên giống like. HaGRID phần lớn chụp nắm tay nghiêng nên ít gặp góc này. |
+| ![](docs/errors-webcam/s3_f02500R_like_as_no_gesture.jpg) | like → no_gesture | Ngón cái **chĩa ngang** (like xoay 90°). Gần như không có trong HaGRID, và s1 cũng chỉ có vài khung kiểu này. |
+| ![](docs/errors-webcam/s3_f00545R_one_as_no_gesture.jpg) | one → no_gesture | Ngón trỏ **chĩa thẳng vào camera**. Trên ảnh 2D ngón bị co ngắn nên giống ngón đang gập. Đặc trưng chỉ dùng x, y đã chuẩn hoá; z của MediaPipe quá nhiễu để cứu trường hợp này. |
+
 **Giới hạn của phép đo:**
-1. HaGRID là **ảnh tĩnh, người dùng tạo dáng rõ ràng**. App nhận video có chuyển động, mờ do rung tay, và các tư thế chuyển tiếp giữa hai cử chỉ không có trong dữ liệu. Tôi chưa đo trên video webcam có nhãn.
-2. Macro-F1 0.996 chỉ tính trên tay MediaPipe tìm thấy (88%). Chỉ số đầu-cuối 0.877 công bằng hơn.
-3. Chưa đo theo nhóm (tuổi, màu da, tay trái/phải), ánh sáng hay khoảng cách. Lỗi #1 cho thấy ngược sáng là điểm yếu.
-4. Tư thế chưởng hai tay là **logic ghép** từ hai nhãn một tay, không có dữ liệu riêng nên không có số đo.
+1. Webcam s3 chỉ có **một người** (chính tôi), một phòng, một máy. Kết quả 0.79 không nói được gì về người khác. Buổi s2 lại khá giống s1 (cùng phòng, ánh sáng tương tự), ít khác biệt hơn kế hoạch, nên val webcam có thể dễ hơn s3.
+2. Nhãn webcam đến từ lời nhắc và được rà bằng mắt, không gán tay từng khung. Quy tắc loại tay là phán đoán của tôi. 128 tay bị loại, phần lớn do tôi làm sai lời nhắc.
+3. Ở 4b, `no_gesture` chỉ gồm tay thả lỏng giơ trong khung, chưa có tay hạ xuống hay tay đang cầm đồ vật.
+4. Macro-F1 trên HaGRID chỉ tính các tay MediaPipe tìm thấy (88%); chỉ số đầu-cuối 0.877 công bằng hơn.
+5. Chưa đo theo nhóm (tuổi, màu da) hay ngược sáng. Lỗi #1 ở 4a cho thấy ngược sáng là điểm yếu.
+6. Tư thế chưởng hai tay là **logic ghép** từ hai nhãn một tay. Số khung "tích chưởng nhầm" ở trên là con số duy nhất đo được cho nó.
+
+**Thay đổi so với giao thức** ([`docs/webcam-protocol.md`](docs/webcam-protocol.md)):
+- Buổi s2 không đổi ánh sáng nhiều như dự định.
+- Bảng rà cho thấy cần thêm hai quy tắc giữ ảnh (like xoay ngang, palm nghiêng cạnh). Tôi chốt hai quy tắc này trước khi train model B.
+
+Ngoài hai điểm trên, phép đo không lệch khỏi giao thức.
 
 ## 5. App
 
 [`src/app.py`](src/app.py) chạy với webcam hoặc file video. Mỗi frame trải qua các bước:
 1. MediaPipe tìm tối đa 2 bàn tay trên ảnh **chưa lật gương**, giống ảnh HaGRID lúc train.
-2. MLP phân loại từng tay. Xác suất cao nhất dưới 0.5 thì coi là `no_gesture`.
+2. MLP phân loại từng tay. App dùng **model B** (`models/gesture_mlp_b.joblib`), vì model này thắng A trên val (mục 3). Xác suất cao nhất dưới 0.5 thì coi là `no_gesture`.
 3. **Bộ ổn định theo từng tay:** cử chỉ phải chiếm ≥ 4 trên 5 frame gần nhất mới được đổi, nên hiệu ứng không chớp theo từng frame.
 4. **Máy trạng thái** `idle → charging → firing` biến cử chỉ thành hành động. Trong lúc tích và bắn, các thao tác một tay bị khoá:
 
@@ -199,11 +326,20 @@ Ghi chú trung thực về hậu kỳ:
 | Luật đếm ngón, ratio 1.1 | 0.8299 | **0.8358** | 0.8654 |
 | MLP 256-128, ngưỡng 0.5 | 0.9828 | **0.9963** | 0.9962 |
 
+**Thí nghiệm 2: thêm dữ liệu webcam tự quay (A so với B)**, chi tiết ở mục 3 và 4b:
+- Cùng quy trình train, cùng không gian cấu hình, đều chọn trên val.
+- Giao thức được chốt và commit trước khi quay.
+- Mỗi model đo một lần trên cùng buổi s3.
+- **Kết quả:** chỉ thêm 244 tay webcam của một buổi mà macro-F1 trên video thật tăng từ **0.42 lên 0.79**, còn trên HaGRID chỉ giảm 0.006 (0.996 → 0.990).
+
 Luật yếu nhất ở `no_gesture` (recall 0.313): tay thả lỏng thường bị đếm thành một số ngón nào đó, nên **luật sẽ kích hoạt hành động khi người chơi không có ý định**. Luật cũng có precision `palm` chỉ 0.72. MLP học được ranh giới giữa các tư thế "lưng chừng" mà luật cứng không mô tả được.
 
 ## 7. Hạn chế và bước tiếp
 
 **App sẽ hỏng ở đâu ngoài đời:**
+- **Tay thả lỏng giơ trước camera** bị nhận thành cử chỉ ở 86% số khung (mục 4b). Người chơi có thể vô tình vẽ, đổi màu hay hiện lốc xoáy. Cách giảm: thêm dữ liệu "thả lỏng" thật, bắt giữ tư thế lâu hơn mới kích hoạt, và dùng ngữ cảnh thời gian.
+- **Người khác tôi:** dữ liệu webcam chỉ có một người, nên chưa biết app hoạt động thế nào với người chơi khác.
+- **Tay nghiêng cạnh, ngón chĩa vào camera, like xoay ngang:** landmark 2D mất thông tin (lỗi ở 4b).
 - **Ngược sáng, tay mờ hoặc tay nhỏ:** MediaPipe đặt landmark sai thì MLP sai theo với confidence cao (lỗi #1, #2).
 - **Tay bị che hoặc ở mép khung:** không tìm thấy tay, tương ứng với 12% box bị bỏ sót trên ảnh tĩnh.
 - **Nhiều người cùng đứng trước camera:** app chỉ theo dõi 2 tay và ghép theo nhãn trái/phải của MediaPipe. Nếu hai người cùng giơ tay, app có thể ghép tay của hai người thành "hai nắm tay".
@@ -212,7 +348,7 @@ Luật yếu nhất ở `no_gesture` (recall 0.313): tay thả lỏng thường 
 - **Tóc vàng** hỏng khi đội mũ, tóc rất ngắn hoặc ánh sáng yếu, vì Hair Segmenter không thấy tóc. Khi có nhiều người, app chọn mặt lớn nhất.
 
 **Nếu có thêm một tuần:**
-1. Quay 5–10 phút video webcam của vài người trong nhiều điều kiện ánh sáng. Gán nhãn theo đoạn để có tập test **trên video thật**, chia theo người, và đo cả độ trễ đổi cử chỉ.
+1. Mở rộng công cụ quay webcam (đã có) cho 5–10 người khác, mỗi người một split. Quay kỹ lớp "thả lỏng", vì đây là lỗi lớn nhất hiện nay.
 2. Thêm dữ liệu ngược sáng hoặc tay nhỏ, thử thêm đặc trưng về góc khớp, hoặc một CNN nhỏ trên crop tay để bớt phụ thuộc landmark.
 3. Thêm lớp riêng cho tư thế chưởng hai tay và cử chỉ "dừng" để thoát.
 4. Deploy lên web (MediaPipe JS cộng MLP xuất ONNX) để chạy trên điện thoại.
@@ -237,16 +373,22 @@ python src/evaluate.py --force
 python src/end_to_end.py        # chỉ số đầu-cuối → docs/end-to-end.txt
 python src/review_sheets.py     # bảng rà nhãn test → docs/test-review/
 
-# 5. App
+# 5. Dữ liệu webcam tự làm (repo đã có landmark và nhãn đã rà trong webcam/, nên bỏ qua 5a nếu không quay mới)
+python src/record_session.py --session s1       # 5a. quay một buổi (s1, s2, s3) → data/webcam/
+python src/prepare_webcam.py                    # 5b. landmark + bảng rà → webcam/ (cần video ở data/webcam/)
+python src/train.py --with-webcam               # 5c. model B và chọn model cho app trên val → docs/webcam-selection.txt
+python src/eval_webcam.py --force               # 5d. đo một lần trên s3 → docs/webcam-test.txt (repo đã có, cần --force)
+
+# 6. App
 python src/app.py                                    # webcam, phím q thoát, c xoá tranh, m lật gương, s chụp ảnh
 python src/app.py --source video.mp4 --save outputs/out.mp4 --headless   # chạy trên file video
 ```
 
 **Các tệp đã có sẵn trong repo**, nên chạy app ngay không cần bước 1–4:
-- `models/gesture_mlp.joblib` (0,8 MB) và `models/config.json`;
+- `models/gesture_mlp_b.joblib` và `models/config_b.json` (model app dùng), cùng `models/gesture_mlp.joblib` và `models/config.json` (model A);
 - `models/hand_landmarker.task` (7,8 MB);
 - `models/hair_segmenter.tflite` (0,8 MB) và `models/face_detector.tflite` (0,2 MB).
 
 Ba model MediaPipe trên tải từ `storage.googleapis.com/mediapipe-models/` (Apache-2.0).
 
-Dữ liệu ảnh không nằm trong Git. Bước 1 tải lại đúng các ảnh này nhờ revision đã ghim.
+Dữ liệu ảnh không nằm trong Git. Bước 1 tải lại đúng các ảnh này nhờ revision đã ghim. Video webcam gốc cũng không nằm trong Git. Các bước 5c và 5d chỉ cần `webcam/` và `data/processed/hands.csv` (sinh ở bước 2); bước 5d cần thêm video s3 để cắt ảnh lỗi, nếu không có thì vẫn ra đủ số đo.
